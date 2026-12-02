@@ -22,6 +22,7 @@ belong in Ports; kernel and driver fixes belong in the central OS project.
 - [QML compiler and Runtime pixel parity against official Qt Quick scenes](desktop/qml-qt-tests/README.md)
 
 - [Bounded integer and floating-point CPU load](diagnostics/cpu-load/README.md)
+- [Offline NVK vector addition with PCI identity and GPU timestamps](diagnostics/nvk-vector-add/README.md)
 
 - [Addressed I²C register read](diagnostics/i2c-register-read/README.md)
 

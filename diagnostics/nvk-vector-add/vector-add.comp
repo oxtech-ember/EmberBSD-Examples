@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// Copyright (c) 2026 EmberBSD contributors.
+#version 450
+
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) buffer Vectors {
+    int a[256];
+    int b[256];
+    int before;
+    int sum[256];
+    int after;
+} vectors;
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+
+    if (i < 256)
+        vectors.sum[i] = vectors.a[i] + vectors.b[i];
+}
