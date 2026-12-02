@@ -33,7 +33,7 @@ The paths below are examples. Use a fresh trace filename for each run.
 
 ```sh
 pcictl pci0 list -N
-NVK_DEBUG=gart VK_DRIVER_FILES=/usr/pkg/share/vulkan/icd.d/nouveau_icd.x86_64.json \
+NVK_DEBUG=gart VK_DRIVER_FILES=/usr/pkg/share/vulkan/icd.d/nouveau_icd.json \
     ktrace -t cnu -f nvk-vector-add.trace \
     ./nvk-vector-add 0000:01:00.0 /dev/dri/renderD128 ./vector-add.spv \
     > nvk-vector-add.log 2>&1
