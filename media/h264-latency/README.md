@@ -57,31 +57,38 @@ Both instrumented paths expect one source, payload type 96, a 90 kHz clock
 and a fixed 12-byte RTP header. The generator sends in-band parameter sets.
 The direct path accepts single NAL units, STAP-A and FU-A. It discards
 incomplete units on gaps or invalid fragments. It has no reordering or
-retransmission. Use SDP for other streams.
+retransmission. Loss of the first parameter sets can stop decoding.
+Use SDP for other streams.
 
 ## Display
 
 Omit `--card` to measure reception and software decoding alone. Use a
 dedicated KMS display with no compositor for direct output. The account
-needs access to the primary DRM node and must be its first client. Use one connector, one CRTC and one
-primary plane with atomic modesetting, XRGB8888 and monotonic flip events.
+needs access to the primary DRM node and must be its first client. Use one
+connector, one CRTC and one primary plane with atomic modesetting,
+XRGB8888 and monotonic flip events.
 The first mode must be progressive and at most 1920 × 1080.
 
 A worker fits the newest square-pixel frame to the display.
 It preserves the aspect ratio and fills unused space with black. One frame
 can wait for the worker. A newer frame replaces it without blocking decode.
-The worker reuses a buffer after the other buffer reaches scanout.
+The worker reuses a buffer only after a later flip replaces it.
 This test leaves the last image on the dedicated display. It does not restore
 a desktop session.
 
-The default converter uses libswscale. Use `--convert threads` to compare
-two scaler threads with the frame API. Decoder threads are independent.
+The default converter uses libswscale and two display buffers.
+Use `--convert threads` to compare two scaler threads with the frame API.
+Decoder threads are independent.
 
 For the optional GPU experiment build with `-DH264_GLES=ON`. Install the
 EGL, GBM and GLES development files and a driver for the render node.
 Use an account with access to both DRM nodes. The driver must support
-GLES 3, a surfaceless EGL context without a config, and DMA-BUF import
-of linear XRGB8888 as a render target. Check the renderer in stderr.
+GLES 3 and a surfaceless EGL context without a config. EGL must import
+linear DMA-BUF images as R8 textures and XRGB8888 render targets.
+Use a KMS device with CPU-visible, coherent dumb buffers, PRIME import
+and export, and the plane property `IN_FENCE_FD`. EGL must export
+native fences with `EGL_ANDROID_native_fence_sync`.
+Check the renderer in stderr.
 The experimental Mesa PowerVR driver requires a test session with
 `PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1` on the receiver. The application
 does not set driver policy.
@@ -91,11 +98,16 @@ python3 measure.py user@board.local /home/user/video 1080p60 --input marker \
   --card /dev/dri/card1 --convert /dev/dri/renderD128
 ```
 
-The GPU samples three 8-bit planes and writes the shared KMS buffer.
-The worker waits for the GL fence before it submits a flip. Use even
-dimensions and limited-range YUV420P with BT.601 or BT.709. Unspecified
-matrix coefficients select BT.601. The application fails on an unsupported
-input or import. It does not retry with the CPU converter.
+The worker copies each decoded plane into a mapped buffer. The shader
+samples these buffers directly and scales the image in the color pass.
+Use even dimensions and limited-range YUV420P with BT.601 or BT.709.
+Each matrix has a separate shader. Unspecified coefficients select BT.601.
+An unsupported input, import or fence stops the GPU test.
+
+Three sets of input planes and output buffers let the GPU render while
+one frame is on screen and one flip is pending. KMS waits for the GPU
+fence before it uses the output. The worker checks the previous flip
+before it submits the next one. It drains the last flip on exit.
 
 ## Interpret the report
 
@@ -117,9 +129,10 @@ Keep loss, duplication and error counts for the complete run.
   start. Check `flip_samples` against `samples`. A low delay with few flips
   can indicate skipped frames. Divide `flip_samples` by the stream duration
   minus two seconds for the rate of matched frames.
-* `conversion_ms` measures preparation of the display buffer. The interval
-  `submit_to_flip_ms` starts before the atomic request. It includes time
-  for the kernel to schedule the flip. Both use the displayed frames.
+* `conversion_ms` runs from the start of preparation to the atomic request.
+  With GLES it includes any wait for the previous flip. The interval
+  `submit_to_flip_ms` includes any remaining GPU work and KMS scheduling.
+  Both use displayed frames. Neither interval isolates shader time.
 * Use the minimum of 30 clock round trips before and after transmission.
   Interpolate the two offsets. Compare small changes with `offset_half_rtt_ms`
   and `offset_change_us`. Asymmetry and clock drift limit accuracy.
