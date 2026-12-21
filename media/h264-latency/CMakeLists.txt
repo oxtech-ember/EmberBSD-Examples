@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(h264_latency LANGUAGES C)
+include(GNUInstallDirs)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+add_executable(h264-receive receive.c)
+target_compile_features(h264-receive PRIVATE c_std_11)
+target_compile_options(h264-receive PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+target_link_libraries(h264-receive PRIVATE PkgConfig::AV)
+set_target_properties(h264-receive PROPERTIES
+  INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib;${CMAKE_INSTALL_PREFIX}/lib/ffmpeg9;${CMAKE_INSTALL_PREFIX}/gcc16/lib")
+install(TARGETS h264-receive RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
