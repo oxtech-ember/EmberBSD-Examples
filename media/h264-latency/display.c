@@ -20,12 +20,16 @@
 #include <libswscale/swscale.h>
 
 #include "display.h"
+#ifdef H264_GLES
+#include "gles.h"
+static const char *render;
+#endif
 
 struct buffer {
 	uint8_t *pixels;
 	uint64_t size;
 	uint32_t pitch, fb;
-	int width, height;
+	int width, height, prime;
 };
 
 static int fd = -1;
@@ -36,7 +40,7 @@ static struct SwsContext *scaler;
 static pthread_t thread;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static AVFrame *latest;
+static AVFrame *latest, *dst;
 static int done, failed;
 
 static uint32_t
@@ -109,15 +113,25 @@ allocate(struct buffer *b)
 	if (drmModeCreateDumbBuffer(fd, mode.hdisplay, mode.vdisplay, 32, 0,
 	    handles, pitches, &b->size) || pitches[0] < 4U * mode.hdisplay ||
 	    pitches[0] > INT_MAX || b->size < (uint64_t)pitches[0] * mode.vdisplay ||
-	    b->size > SIZE_MAX ||
-	    drmModeMapDumbBuffer(fd, handles[0], &offset) || offset > INT64_MAX)
+	    b->size > SIZE_MAX)
 		return -1;
 	b->pitch = pitches[0];
-	b->pixels = mmap(NULL, (size_t)b->size, PROT_READ | PROT_WRITE,
-	    MAP_SHARED, fd, (off_t)offset);
-	if (b->pixels == MAP_FAILED) {
-		b->pixels = NULL;
-		return -1;
+#ifdef H264_GLES
+	if (render) {
+		if (drmPrimeHandleToFD(fd, handles[0], DRM_CLOEXEC | DRM_RDWR,
+		    &b->prime))
+			return -1;
+	} else
+#endif
+	{
+		if (drmModeMapDumbBuffer(fd, handles[0], &offset) || offset > INT64_MAX)
+			return -1;
+		b->pixels = mmap(NULL, (size_t)b->size, PROT_READ | PROT_WRITE,
+		    MAP_SHARED, fd, (off_t)offset);
+		if (b->pixels == MAP_FAILED) {
+			b->pixels = NULL;
+			return -1;
+		}
 	}
 	return drmModeAddFB2(fd, mode.hdisplay, mode.vdisplay,
 	    DRM_FORMAT_XRGB8888, handles, pitches, offsets, &b->fb, 0);
@@ -146,10 +160,42 @@ modeset(drmModeAtomicReq *req)
 }
 
 static int
-show(const AVFrame *f, struct buffer *b, int first)
+scale(const AVFrame *f, struct buffer *b, int w, int h)
 {
 	uint8_t *data[4] = {b->pixels};
 	int strides[4] = {(int)b->pitch};
+
+	if (b->width != w || b->height != h) {
+		memset(b->pixels, 0, (size_t)b->size);
+		b->width = w;
+		b->height = h;
+	}
+	data[0] += (size_t)((mode.vdisplay - h) / 2) * b->pitch +
+	    (size_t)((mode.hdisplay - w) / 2) * 4;
+
+	if (dst) {
+		dst->width = w;
+		dst->height = h;
+		dst->format = AV_PIX_FMT_BGR0;
+		dst->data[0] = data[0];
+		dst->linesize[0] = strides[0];
+		if (sws_scale_frame(scaler, dst, f) < 0)
+			return -1;
+	} else {
+		scaler = sws_getCachedContext(scaler, f->width, f->height, f->format,
+		    w, h, AV_PIX_FMT_BGR0, SWS_FAST_BILINEAR,
+		    NULL, NULL, NULL);
+		if (!scaler || sws_scale(scaler, (const uint8_t *const *)f->data,
+		    f->linesize, 0, f->height, data, strides) != h)
+			return -1;
+	}
+	return 0;
+}
+
+static int
+show(const AVFrame *f, unsigned index, int first)
+{
+	struct buffer *b = &buffers[index];
 	uint32_t flags = DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT;
 	struct drm_event_vblank event;
 	struct pollfd pfd = {.fd = fd, .events = POLLIN};
@@ -165,19 +211,14 @@ show(const AVFrame *f, struct buffer *b, int first)
 		h = (int)((int64_t)w * f->height / f->width);
 	if (!w || !h)
 		return -1;
-	if (b->width != w || b->height != h) {
-		memset(b->pixels, 0, (size_t)b->size);
-		b->width = w;
-		b->height = h;
-	}
-	data[0] += (size_t)((mode.vdisplay - h) / 2) * b->pitch +
-	    (size_t)((mode.hdisplay - w) / 2) * 4;
-
-	scaler = sws_getCachedContext(scaler, f->width, f->height, f->format,
-	    w, h, AV_PIX_FMT_BGR0, SWS_FAST_BILINEAR,
-	    NULL, NULL, NULL);
-	if (!scaler || sws_scale(scaler, (const uint8_t *const *)f->data,
-	    f->linesize, 0, f->height, data, strides) != h)
+#ifdef H264_GLES
+	if (render) {
+		if ((first && gles_open(render, mode.hdisplay, mode.vdisplay)) ||
+		    gles_draw(f, index, b->prime, b->pitch, w, h))
+			return -1;
+	} else
+#endif
+	if (scale(f, b, w, h))
 		return -1;
 	printf("convert,%" PRId64 ",%" PRId64 ",0\n", f->pts, begin);
 	printf("submit,%" PRId64 ",%" PRId64 ",0\n", f->pts, now_us());
@@ -229,7 +270,7 @@ worker(void *unused)
 		pthread_mutex_unlock(&lock);
 		if (!f)
 			break;
-		int rc = show(f, &buffers[index], first);
+		int rc = show(f, index, first);
 		av_frame_free(&f);
 		if (rc) {
 			fprintf(stderr, "KMS flip failed (errno %d)\n", errno);
@@ -241,6 +282,10 @@ worker(void *unused)
 		index ^= 1;
 		first = 0;
 	}
+#ifdef H264_GLES
+	if (render)
+		gles_close();
+#endif
 	return NULL;
 }
 
@@ -267,19 +312,40 @@ display_offer(const AVFrame *f)
 static void
 release(void)
 {
-	for (int i = 0; i < 2; i++)
+	for (int i = 0; i < 2; i++) {
+		if (buffers[i].prime >= 0)
+			close(buffers[i].prime);
 		if (buffers[i].pixels)
 			munmap(buffers[i].pixels, (size_t)buffers[i].size);
+	}
 	/* Closing the file releases the KMS objects. Leave active scanout intact. */
 	close(fd);
 	fd = -1;
 }
 
 int
-display_open(const char *path)
+display_open(const char *path, const char *method)
 {
 	uint64_t monotonic;
 
+	buffers[0].prime = buffers[1].prime = -1;
+#ifdef H264_GLES
+	if (method && strcmp(method, "threads") != 0)
+		render = method;
+	else
+#endif
+	if (method) {
+		if (strcmp(method, "threads") != 0) {
+			errno = EINVAL;
+			return -1;
+		}
+		dst = av_frame_alloc();
+		scaler = sws_alloc_context();
+		if (!dst || !scaler)
+			return -1;
+		scaler->flags = SWS_FAST_BILINEAR;
+		scaler->threads = 2;
+	}
 	fd = open(path, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
 		return -1;
@@ -296,15 +362,16 @@ display_open(const char *path)
 int
 display_close(void)
 {
-	if (fd == -1)
-		return 0;
-	pthread_mutex_lock(&lock);
-	done = 1;
-	pthread_cond_signal(&wake);
-	pthread_mutex_unlock(&lock);
-	pthread_join(thread, NULL);
-	av_frame_free(&latest);
-	sws_freeContext(scaler);
-	release();
+	if (fd != -1) {
+		pthread_mutex_lock(&lock);
+		done = 1;
+		pthread_cond_signal(&wake);
+		pthread_mutex_unlock(&lock);
+		pthread_join(thread, NULL);
+		av_frame_free(&latest);
+		release();
+	}
+	av_frame_free(&dst);
+	sws_free_context(&scaler);
 	return failed ? -1 : 0;
 }

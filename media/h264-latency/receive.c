@@ -15,6 +15,7 @@
 #include <libavformat/avformat.h>
 
 #include "display.h"
+#include "rtp.h"
 
 struct deadline {
 	int64_t start, last;
@@ -86,7 +87,7 @@ main(int argc, char **argv)
 	AVPacket *pkt = NULL;
 	AVFrame *frame = NULL;
 	unsigned count = 0;
-	int low, rc = AVERROR(ENOMEM);
+	int low, direct, trace, rc = AVERROR(ENOMEM);
 
 	/* Bound the offset between the sender and receiver monotonic clocks. */
 	if (argc == 2 && strcmp(argv[1], "--clock") == 0) {
@@ -97,39 +98,55 @@ main(int argc, char **argv)
 		}
 		return ferror(stdin) ? 1 : 0;
 	}
-	if ((argc != 3 && argc != 4) || (strcmp(argv[1], "default") != 0 &&
+	if ((argc < 3 || argc > 5) || (strcmp(argv[1], "default") != 0 &&
 	    strcmp(argv[1], "slice") != 0)) {
-		fprintf(stderr, "usage: %s --clock | default|slice stream.sdp [card]\n", argv[0]);
+		fprintf(stderr, "usage: %s --clock | default|slice "
+		    "stream.sdp|trace|marker [card [threads|render-node]]\n", argv[0]);
 		return 2;
 	}
 	low = strcmp(argv[1], "slice") == 0;
-	in = avformat_alloc_context();
+	direct = strcmp(argv[2], "marker") == 0;
+	trace = strcmp(argv[2], "trace") == 0;
 	pkt = av_packet_alloc();
 	frame = av_frame_alloc();
-	if (!in || !pkt || !frame)
+	if (!pkt || !frame)
 		goto out;
 
-	if (argc == 4 && display_open(argv[3])) {
+	if (argc >= 4 && display_open(argv[3], argv[4])) {
 		fprintf(stderr, "cannot open KMS output %s (errno %d)\n", argv[3], errno);
 		rc = AVERROR(EIO);
 		goto out;
 	}
 	d.start = now_us();
-	in->interrupt_callback = (AVIOInterruptCB){stop, &d};
-	if (low)
-		in->max_delay = 10000;
-	if (av_dict_set(&opts, "protocol_whitelist", "file,udp,rtp", 0) < 0 ||
-	    (low && av_dict_set(&opts, "buffer_size", "524288", 0) < 0))
-		goto out;
-	rc = avformat_open_input(&in, argv[2], av_find_input_format("sdp"), &opts);
-	if (rc < 0)
-		goto out;
-	rc = AVERROR(EINVAL);
-	if (opts || in->nb_streams != 1 ||
-	    in->streams[0]->codecpar->codec_id != AV_CODEC_ID_H264 ||
-	    in->streams[0]->time_base.num != 1 ||
-	    in->streams[0]->time_base.den != 90000)
-		goto out;
+	AVIOInterruptCB cb = {stop, &d};
+	if (!direct) {
+		rc = AVERROR(ENOMEM);
+		in = avformat_alloc_context();
+		if (!in)
+			goto out;
+		in->interrupt_callback = cb;
+		if (low)
+			in->max_delay = 10000;
+		if (av_dict_set(&opts, "protocol_whitelist", "file,udp,rtp", 0) < 0 ||
+		    (low && av_dict_set(&opts, "buffer_size", "524288", 0) < 0))
+			goto out;
+		rc = avformat_open_input(&in, trace ? "stream.sdp" : argv[2],
+		    av_find_input_format("sdp"), &opts);
+		if (rc < 0)
+			goto out;
+		rc = AVERROR(EINVAL);
+		if (opts || in->nb_streams != 1 ||
+		    in->streams[0]->codecpar->codec_id != AV_CODEC_ID_H264 ||
+		    in->streams[0]->time_base.num != 1 ||
+		    in->streams[0]->time_base.den != 90000)
+			goto out;
+	}
+	if (direct || trace) {
+		rc = rtp_open(cb, trace);
+		if (rc < 0)
+			goto out;
+	}
+	rc = AVERROR_DECODER_NOT_FOUND;
 	codec = avcodec_find_decoder(AV_CODEC_ID_H264);
 	if (!codec)
 		goto out;
@@ -138,10 +155,12 @@ main(int argc, char **argv)
 		rc = AVERROR(ENOMEM);
 		goto out;
 	}
-	rc = avcodec_parameters_to_context(ctx, in->streams[0]->codecpar);
-	if (rc < 0)
-		goto out;
-	ctx->pkt_timebase = in->streams[0]->time_base;
+	if (in) {
+		rc = avcodec_parameters_to_context(ctx, in->streams[0]->codecpar);
+		if (rc < 0)
+			goto out;
+	}
+	ctx->pkt_timebase = (AVRational){1, 90000};
 	ctx->max_pixels = 4096 * 2160;
 	if (low) {
 		ctx->thread_type = FF_THREAD_SLICE;
@@ -154,7 +173,7 @@ main(int argc, char **argv)
 	printf("event,pts,monotonic_us,corrupt\n");
 	fflush(stdout);
 	for (;;) {
-		rc = av_read_frame(in, pkt);
+		rc = direct ? rtp_frame(pkt) : av_read_frame(in, pkt);
 		if (rc < 0)
 			break;
 		d.last = now_us();
@@ -170,6 +189,8 @@ main(int argc, char **argv)
 			rc = AVERROR_INVALIDDATA;
 	}
 out:
+	if (rtp_close())
+		rc = AVERROR(EIO);
 	if (display_close())
 		rc = AVERROR(EIO);
 	if (rc < 0)

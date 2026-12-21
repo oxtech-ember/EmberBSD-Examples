@@ -115,6 +115,7 @@ def percentiles(values):
 def summarize(lines, sent, seconds, before, after):
     rows = collections.defaultdict(lambda: collections.defaultdict(list))
     bad = set()
+    marker, inputs_ms = [], []
     for line in lines:
         kind, pts, us, corrupt = line.strip().split(",")
         pts = int(pts)
@@ -132,6 +133,10 @@ def summarize(lines, sent, seconds, before, after):
         if len(stamps) != 1 or len(inputs) != 1 or pts in rows["drain"]:
             continue
         origin = tx + o1 + (o2 - o1) * (tx - t1) / (t2 - t1)
+        marks = rows["marker"].get(pts, [])
+        if len(marks) == 1:
+            marker.append(inputs[0] - marks[0])
+        inputs_ms.append(inputs[0] - origin)
         decode.append(stamps[0] - inputs[0])
         ready.append(stamps[0] - origin)
         events = rows["flip"].get(pts, [])
@@ -149,6 +154,8 @@ def summarize(lines, sent, seconds, before, after):
                 duplicate_pts=sum(n > 1 for n in counts.values()),
                 samples=len(ready), offset_half_rtt_ms=max(r1, r2) / 2000,
                 offset_change_us=o2 - o1, decode_ms=percentiles(decode),
+                marker_samples=len(marker), marker_to_input_ms=percentiles(marker),
+                tx_to_input_ms=percentiles(inputs_ms),
                 tx_to_frame_ms=percentiles(ready), flip_samples=len(flips),
                 tx_to_flip_ms=percentiles(flips), conversion_ms=percentiles(conversion),
                 submit_to_flip_ms=percentiles(scanout),
@@ -160,21 +167,29 @@ def main():
     parser.add_argument("target", help="user@host with verified SSH access")
     parser.add_argument("directory", help="receiver and stream.sdp on the target")
     parser.add_argument("profile", choices=PROFILES)
+    parser.add_argument("--input", choices=("stream.sdp", "trace", "marker"),
+                        default="stream.sdp")
     parser.add_argument("--card", help="dedicated KMS device on the target")
+    parser.add_argument("--convert", help="threads or a GLES render node on the target")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--address", help="target IPv4 address for RTP")
     args = parser.parse_args()
+    if args.convert and not args.card:
+        parser.error("--convert requires --card")
     if args.seconds not in range(5, 121, 5):
         parser.error("use a multiple of five from 5 to 120 seconds")
     profile = PROFILES[args.profile]
     frames = fixture(*profile)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.connect((args.address or args.target.split("@")[-1], 51320))
+        sock.connect((args.address or args.target.split("@")[-1],
+                      51322 if args.input == "trace" else 51320))
         for mode in ("default", "slice"):
             first = calibrate(args)
-            cmd = ["/usr/bin/time", "-p", "./h264-receive", mode, "stream.sdp"]
+            cmd = ["/usr/bin/time", "-p", "./h264-receive", mode, args.input]
             if args.card:
                 cmd.append(args.card)
+                if args.convert:
+                    cmd.append(args.convert)
             with remote(args, *cmd) as proc:
                 if proc.stdout.readline().strip() != "event,pts,monotonic_us,corrupt":
                     raise RuntimeError("receiver did not start")
@@ -183,7 +198,7 @@ def main():
                 if proc.wait():
                     raise RuntimeError("receiver failed")
             report = summarize(lines, sent, args.seconds, first, calibrate(args))
-            print(json.dumps(dict(mode=mode, **report)), flush=True)
+            print(json.dumps(dict(mode=mode, source=args.input, convert=args.convert, **report)), flush=True)
             if not report["samples"] or (args.card and not report["flip_samples"]):
                 raise RuntimeError("insufficient matching timestamps")
 

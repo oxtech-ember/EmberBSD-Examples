@@ -6,7 +6,7 @@ identical RTP payloads for two FFmpeg decoder configurations.
 
 * `default` uses the library defaults. Check the reported thread count.
 * `slice` requests four slice threads, low delay, a 512 KiB socket buffer
-  and a 10 ms RTP reorder delay. The socket limit depends on the OS.
+  and a 10 ms reorder delay with SDP. The socket limit depends on the OS.
   The reorder delay does not bound total latency.
 
 ## Run
@@ -40,6 +40,25 @@ The generator uses YUV420P, four slices, no B frames and one IDR per second.
 Each packet is at most 1200 bytes. The three target rates are 3.5 Mbit/s
 for 720p60, 4.5 Mbit/s for 1080p30 and 6 Mbit/s for 1080p60.
 
+## Frame boundary
+
+The default input is FFmpeg with `stream.sdp`. Use `--input trace` to time
+the last packet of each picture. The receiver timestamps UDP port 51322
+and forwards packets to the normal demuxer on loopback port 51320. Allow
+the extra input port. The interval includes this local hop and any time
+spent decoding earlier frames. Use the default input as a control.
+
+Use `--input marker` for the ordered test stream. The receiver assembles
+one Annex B access unit per RTP timestamp and submits it at the marker.
+The decoder and the display queue stay the same. This mode uses UDP port
+51320 and a requested 512 KiB receive buffer. It bypasses libavformat.
+
+Both instrumented paths expect one source, payload type 96, a 90 kHz clock
+and a fixed 12-byte RTP header. The generator sends in-band parameter sets.
+The direct path accepts single NAL units, STAP-A and FU-A. It discards
+incomplete units on gaps or invalid fragments. It has no reordering or
+retransmission. Use SDP for other streams.
+
 ## Display
 
 Omit `--card` to measure reception and software decoding alone. Use a
@@ -48,12 +67,35 @@ needs access to the primary DRM node and must be its first client. Use one conne
 primary plane with atomic modesetting, XRGB8888 and monotonic flip events.
 The first mode must be progressive and at most 1920 × 1080.
 
-A worker fits the newest square-pixel frame to the display with libswscale.
+A worker fits the newest square-pixel frame to the display.
 It preserves the aspect ratio and fills unused space with black. One frame
 can wait for the worker. A newer frame replaces it without blocking decode.
 The worker reuses a buffer after the other buffer reaches scanout.
 This test leaves the last image on the dedicated display. It does not restore
 a desktop session.
+
+The default converter uses libswscale. Use `--convert threads` to compare
+two scaler threads with the frame API. Decoder threads are independent.
+
+For the optional GPU experiment build with `-DH264_GLES=ON`. Install the
+EGL, GBM and GLES development files and a driver for the render node.
+Use an account with access to both DRM nodes. The driver must support
+GLES 3, a surfaceless EGL context without a config, and DMA-BUF import
+of linear XRGB8888 as a render target. Check the renderer in stderr.
+The experimental Mesa PowerVR driver requires a test session with
+`PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1` on the receiver. The application
+does not set driver policy.
+
+```sh
+python3 measure.py user@board.local /home/user/video 1080p60 --input marker \
+  --card /dev/dri/card1 --convert /dev/dri/renderD128
+```
+
+The GPU samples three 8-bit planes and writes the shared KMS buffer.
+The worker waits for the GL fence before it submits a flip. Use even
+dimensions and limited-range YUV420P with BT.601 or BT.709. Unspecified
+matrix coefficients select BT.601. The application fails on an unsupported
+input or import. It does not retry with the CPU converter.
 
 ## Interpret the report
 
@@ -65,6 +107,10 @@ timestamps, flagged frames and decoder drain from the latency sample.
 Keep loss, duplication and error counts for the complete run.
 
 * `decode_ms` includes decoder queueing. Both timestamps use one clock.
+* `tx_to_input_ms` ends at packet delivery to the decoder.
+  `marker_to_input_ms` starts at the socket timestamp of the last packet.
+  Check `marker_samples` and loss counts. The receiver translates socket
+  time to monotonic time. Discard runs with wall-clock steps.
 * `tx_to_frame_ms` includes the sender socket, network, RTP reassembly,
   H.264 parsing and decoding. Parsing can wait for the next access unit.
 * `tx_to_flip_ms` also includes conversion, display scheduling and scanout
