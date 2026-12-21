@@ -123,7 +123,7 @@ def summarize(lines, sent, seconds, before, after):
         rows[kind][pts].append(int(us))
 
     (r1, t1, o1), (r2, t2, o2) = before, after
-    decode, ready = [], []
+    decode, ready, flips, conversion, scanout = [], [], [], [], []
     for pts, tx in sent.items():
         if pts in bad or not 90000 <= pts < (seconds - 1) * 90000:
             continue
@@ -134,6 +134,14 @@ def summarize(lines, sent, seconds, before, after):
         origin = tx + o1 + (o2 - o1) * (tx - t1) / (t2 - t1)
         decode.append(stamps[0] - inputs[0])
         ready.append(stamps[0] - origin)
+        events = rows["flip"].get(pts, [])
+        if len(events) == 1:
+            flips.append(events[0] - origin)
+            start = rows["convert"].get(pts, [])
+            submit = rows["submit"].get(pts, [])
+            if len(start) == len(submit) == 1:
+                conversion.append(submit[0] - start[0])
+                scanout.append(events[0] - submit[0])
     counts = collections.Counter({k: len(v) for k, v in rows["frame"].items()})
     counts.update({k: len(v) for k, v in rows["drain"].items()})
     return dict(sent=len(sent), missing=len(sent.keys() - counts.keys()),
@@ -141,7 +149,10 @@ def summarize(lines, sent, seconds, before, after):
                 duplicate_pts=sum(n > 1 for n in counts.values()),
                 samples=len(ready), offset_half_rtt_ms=max(r1, r2) / 2000,
                 offset_change_us=o2 - o1, decode_ms=percentiles(decode),
-                tx_to_frame_ms=percentiles(ready))
+                tx_to_frame_ms=percentiles(ready), flip_samples=len(flips),
+                tx_to_flip_ms=percentiles(flips), conversion_ms=percentiles(conversion),
+                submit_to_flip_ms=percentiles(scanout),
+                total_flips=sum(map(len, rows["flip"].values())))
 
 
 def main():
@@ -149,6 +160,7 @@ def main():
     parser.add_argument("target", help="user@host with verified SSH access")
     parser.add_argument("directory", help="receiver and stream.sdp on the target")
     parser.add_argument("profile", choices=PROFILES)
+    parser.add_argument("--card", help="dedicated KMS device on the target")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--address", help="target IPv4 address for RTP")
     args = parser.parse_args()
@@ -161,6 +173,8 @@ def main():
         for mode in ("default", "slice"):
             first = calibrate(args)
             cmd = ["/usr/bin/time", "-p", "./h264-receive", mode, "stream.sdp"]
+            if args.card:
+                cmd.append(args.card)
             with remote(args, *cmd) as proc:
                 if proc.stdout.readline().strip() != "event,pts,monotonic_us,corrupt":
                     raise RuntimeError("receiver did not start")
@@ -170,7 +184,7 @@ def main():
                     raise RuntimeError("receiver failed")
             report = summarize(lines, sent, args.seconds, first, calibrate(args))
             print(json.dumps(dict(mode=mode, **report)), flush=True)
-            if not report["samples"]:
+            if not report["samples"] or (args.card and not report["flip_samples"]):
                 raise RuntimeError("insufficient matching timestamps")
 
 

@@ -14,12 +14,14 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 
+#include "display.h"
+
 struct deadline {
 	int64_t start, last;
 	int expired;
 };
 
-static int64_t
+int64_t
 now_us(void)
 {
 	struct timespec ts;
@@ -65,7 +67,10 @@ decode(AVCodecContext *ctx, AVPacket *pkt, AVFrame *frame, unsigned *count)
 		printf("%s,%" PRId64 ",%" PRId64 ",%d\n",
 		    pkt ? "frame" : "drain", frame->pts, ready, corrupt);
 		++*count;
+		rc = pkt && !corrupt ? display_offer(frame) : 0;
 		av_frame_unref(frame);
+		if (rc < 0)
+			return rc;
 	}
 	return rc == AVERROR(EAGAIN) || rc == AVERROR_EOF ? 0 : rc;
 }
@@ -92,9 +97,9 @@ main(int argc, char **argv)
 		}
 		return ferror(stdin) ? 1 : 0;
 	}
-	if (argc != 3 || (strcmp(argv[1], "default") != 0 &&
+	if ((argc != 3 && argc != 4) || (strcmp(argv[1], "default") != 0 &&
 	    strcmp(argv[1], "slice") != 0)) {
-		fprintf(stderr, "usage: %s --clock | default|slice stream.sdp\n", argv[0]);
+		fprintf(stderr, "usage: %s --clock | default|slice stream.sdp [card]\n", argv[0]);
 		return 2;
 	}
 	low = strcmp(argv[1], "slice") == 0;
@@ -104,6 +109,11 @@ main(int argc, char **argv)
 	if (!in || !pkt || !frame)
 		goto out;
 
+	if (argc == 4 && display_open(argv[3])) {
+		fprintf(stderr, "cannot open KMS output %s (errno %d)\n", argv[3], errno);
+		rc = AVERROR(EIO);
+		goto out;
+	}
 	d.start = now_us();
 	in->interrupt_callback = (AVIOInterruptCB){stop, &d};
 	if (low)
@@ -160,6 +170,8 @@ main(int argc, char **argv)
 			rc = AVERROR_INVALIDDATA;
 	}
 out:
+	if (display_close())
+		rc = AVERROR(EIO);
 	if (rc < 0)
 		fprintf(stderr, "receive: %s\n", av_err2str(rc));
 	av_frame_free(&frame);

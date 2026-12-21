@@ -1,0 +1,310 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 EmberBSD contributors (AI-assisted).
+ * Direct output for one connector, one CRTC and one primary plane.
+ */
+#include <sys/mman.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <drm_fourcc.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+#include <libswscale/swscale.h>
+
+#include "display.h"
+
+struct buffer {
+	uint8_t *pixels;
+	uint64_t size;
+	uint32_t pitch, fb;
+	int width, height;
+};
+
+static int fd = -1;
+static uint32_t crtc, plane, output, mode_id, fb_id;
+static drmModeModeInfo mode;
+static struct buffer buffers[2];
+static struct SwsContext *scaler;
+static pthread_t thread;
+static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static AVFrame *latest;
+static int done, failed;
+
+static uint32_t
+property(uint32_t object, uint32_t type, const char *name)
+{
+	drmModeObjectProperties *props;
+	uint32_t id = 0;
+
+	props = drmModeObjectGetProperties(fd, object, type);
+	if (!props)
+		return 0;
+	for (uint32_t i = 0; i < props->count_props; i++) {
+		drmModePropertyRes *p = drmModeGetProperty(fd, props->props[i]);
+
+		if (!p)
+			continue;
+		if (!strcmp(p->name, name))
+			id = p->prop_id;
+		drmModeFreeProperty(p);
+		if (id)
+			break;
+	}
+	drmModeFreeObjectProperties(props);
+	return id;
+}
+
+static int
+setup(void)
+{
+	drmModeRes *res = drmModeGetResources(fd);
+	drmModeConnector *conn = NULL;
+	drmModePlaneRes *planes = NULL;
+	int rc = -1;
+
+	if (!res || res->count_crtcs != 1 || res->count_connectors != 1)
+		goto out;
+	crtc = res->crtcs[0];
+	output = res->connectors[0];
+	conn = drmModeGetConnector(fd, output);
+	planes = drmModeGetPlaneResources(fd);
+	if (!conn || conn->connection != DRM_MODE_CONNECTED ||
+	    !conn->count_modes || !planes || planes->count_planes != 1)
+		goto out;
+	plane = planes->planes[0];
+	mode = conn->modes[0];
+	fb_id = property(plane, DRM_MODE_OBJECT_PLANE, "FB_ID");
+	if (!fb_id || !mode.hdisplay || !mode.vdisplay ||
+	    mode.hdisplay > 1920 || mode.vdisplay > 1080 ||
+	    (mode.flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN)))
+		goto out;
+	fprintf(stderr, "KMS %ux%u clock %u kHz\n",
+	    mode.hdisplay, mode.vdisplay, mode.clock);
+	rc = drmModeCreatePropertyBlob(fd, &mode, sizeof(mode), &mode_id);
+out:
+	if (planes)
+		drmModeFreePlaneResources(planes);
+	if (conn)
+		drmModeFreeConnector(conn);
+	if (res)
+		drmModeFreeResources(res);
+	return rc;
+}
+
+static int
+allocate(struct buffer *b)
+{
+	uint32_t handles[4] = {0}, pitches[4] = {0}, offsets[4] = {0};
+	uint64_t offset;
+
+	if (drmModeCreateDumbBuffer(fd, mode.hdisplay, mode.vdisplay, 32, 0,
+	    handles, pitches, &b->size) || pitches[0] < 4U * mode.hdisplay ||
+	    pitches[0] > INT_MAX || b->size < (uint64_t)pitches[0] * mode.vdisplay ||
+	    b->size > SIZE_MAX ||
+	    drmModeMapDumbBuffer(fd, handles[0], &offset) || offset > INT64_MAX)
+		return -1;
+	b->pitch = pitches[0];
+	b->pixels = mmap(NULL, (size_t)b->size, PROT_READ | PROT_WRITE,
+	    MAP_SHARED, fd, (off_t)offset);
+	if (b->pixels == MAP_FAILED) {
+		b->pixels = NULL;
+		return -1;
+	}
+	return drmModeAddFB2(fd, mode.hdisplay, mode.vdisplay,
+	    DRM_FORMAT_XRGB8888, handles, pitches, offsets, &b->fb, 0);
+}
+
+static int
+modeset(drmModeAtomicReq *req)
+{
+	static const char *names[] = {"CRTC_ID", "SRC_X", "SRC_Y",
+	    "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"};
+	uint64_t v[] = {crtc, 0, 0, (uint64_t)mode.hdisplay << 16,
+	    (uint64_t)mode.vdisplay << 16, 0, 0, mode.hdisplay, mode.vdisplay};
+
+	if (drmModeAtomicAddProperty(req, crtc,
+	    property(crtc, DRM_MODE_OBJECT_CRTC, "MODE_ID"), mode_id) < 0 ||
+	    drmModeAtomicAddProperty(req, crtc,
+	    property(crtc, DRM_MODE_OBJECT_CRTC, "ACTIVE"), 1) < 0 ||
+	    drmModeAtomicAddProperty(req, output,
+	    property(output, DRM_MODE_OBJECT_CONNECTOR, "CRTC_ID"), crtc) < 0)
+		return -1;
+	for (unsigned i = 0; i < sizeof(v) / sizeof(v[0]); i++)
+		if (drmModeAtomicAddProperty(req, plane,
+		    property(plane, DRM_MODE_OBJECT_PLANE, names[i]), v[i]) < 0)
+			return -1;
+	return 0;
+}
+
+static int
+show(const AVFrame *f, struct buffer *b, int first)
+{
+	uint8_t *data[4] = {b->pixels};
+	int strides[4] = {(int)b->pitch};
+	uint32_t flags = DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT;
+	struct drm_event_vblank event;
+	struct pollfd pfd = {.fd = fd, .events = POLLIN};
+	drmModeAtomicReq *req;
+	int rc = -1;
+	int64_t deadline, stamp, begin = now_us();
+	int w = mode.hdisplay, h = mode.vdisplay;
+
+	/* Fit the square-pixel test picture without stretching it. */
+	if ((int64_t)w * f->height > (int64_t)h * f->width)
+		w = (int)((int64_t)h * f->width / f->height);
+	else
+		h = (int)((int64_t)w * f->height / f->width);
+	if (!w || !h)
+		return -1;
+	if (b->width != w || b->height != h) {
+		memset(b->pixels, 0, (size_t)b->size);
+		b->width = w;
+		b->height = h;
+	}
+	data[0] += (size_t)((mode.vdisplay - h) / 2) * b->pitch +
+	    (size_t)((mode.hdisplay - w) / 2) * 4;
+
+	scaler = sws_getCachedContext(scaler, f->width, f->height, f->format,
+	    w, h, AV_PIX_FMT_BGR0, SWS_FAST_BILINEAR,
+	    NULL, NULL, NULL);
+	if (!scaler || sws_scale(scaler, (const uint8_t *const *)f->data,
+	    f->linesize, 0, f->height, data, strides) != h)
+		return -1;
+	printf("convert,%" PRId64 ",%" PRId64 ",0\n", f->pts, begin);
+	printf("submit,%" PRId64 ",%" PRId64 ",0\n", f->pts, now_us());
+	req = drmModeAtomicAlloc();
+	if (!req)
+		return -1;
+	if (first) {
+		flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
+		if (modeset(req))
+			goto out;
+	}
+	if (drmModeAtomicAddProperty(req, plane, fb_id, b->fb) < 0)
+		goto out;
+	/* A flip can precede completion of the previous commit's cleanup. */
+	deadline = now_us() + 100000;
+	while (drmModeAtomicCommit(fd, req, flags, b)) {
+		if (errno != EBUSY || now_us() >= deadline || poll(NULL, 0, 1))
+			goto out;
+	}
+	if (poll(&pfd, 1, 2000) != 1 || pfd.revents != POLLIN ||
+	    read(fd, &event, sizeof(event)) != (ssize_t)sizeof(event) ||
+	    event.base.type != DRM_EVENT_FLIP_COMPLETE ||
+	    event.base.length != sizeof(event) || event.user_data != (uintptr_t)b ||
+	    event.crtc_id != crtc || event.tv_usec >= 1000000)
+		goto out;
+	stamp = (int64_t)event.tv_sec * 1000000 + event.tv_usec;
+	printf("flip,%" PRId64 ",%" PRId64 ",0\n", f->pts, stamp);
+	rc = 0;
+out:
+	drmModeAtomicFree(req);
+	return rc;
+}
+
+/* The worker owns the pending flip. The decoder can replace one waiting frame. */
+static void *
+worker(void *unused)
+{
+	AVFrame *f;
+	unsigned index = 0;
+	int first = 1;
+
+	(void)unused;
+	for (;;) {
+		pthread_mutex_lock(&lock);
+		while (!latest && !done)
+			pthread_cond_wait(&wake, &lock);
+		f = latest;
+		latest = NULL;
+		pthread_mutex_unlock(&lock);
+		if (!f)
+			break;
+		int rc = show(f, &buffers[index], first);
+		av_frame_free(&f);
+		if (rc) {
+			fprintf(stderr, "KMS flip failed (errno %d)\n", errno);
+			pthread_mutex_lock(&lock);
+			failed = 1;
+			pthread_mutex_unlock(&lock);
+			break;
+		}
+		index ^= 1;
+		first = 0;
+	}
+	return NULL;
+}
+
+int
+display_offer(const AVFrame *f)
+{
+	AVFrame *copy;
+	int rc;
+
+	if (fd == -1)
+		return 0;
+	copy = av_frame_clone(f);
+	if (!copy)
+		return AVERROR(ENOMEM);
+	pthread_mutex_lock(&lock);
+	av_frame_free(&latest);
+	latest = copy;
+	rc = failed ? AVERROR(EIO) : 0;
+	pthread_cond_signal(&wake);
+	pthread_mutex_unlock(&lock);
+	return rc;
+}
+
+static void
+release(void)
+{
+	for (int i = 0; i < 2; i++)
+		if (buffers[i].pixels)
+			munmap(buffers[i].pixels, (size_t)buffers[i].size);
+	/* Closing the file releases the KMS objects. Leave active scanout intact. */
+	close(fd);
+	fd = -1;
+}
+
+int
+display_open(const char *path)
+{
+	uint64_t monotonic;
+
+	fd = open(path, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	if (drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1) ||
+	    drmGetCap(fd, DRM_CAP_TIMESTAMP_MONOTONIC, &monotonic) || !monotonic ||
+	    setup() || allocate(&buffers[0]) ||
+	    allocate(&buffers[1]) || pthread_create(&thread, NULL, worker, NULL)) {
+		release();
+		return -1;
+	}
+	return 0;
+}
+
+int
+display_close(void)
+{
+	if (fd == -1)
+		return 0;
+	pthread_mutex_lock(&lock);
+	done = 1;
+	pthread_cond_signal(&wake);
+	pthread_mutex_unlock(&lock);
+	pthread_join(thread, NULL);
+	av_frame_free(&latest);
+	sws_freeContext(scaler);
+	release();
+	return failed ? -1 : 0;
+}
