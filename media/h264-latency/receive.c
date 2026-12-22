@@ -103,7 +103,7 @@ main(int argc, char **argv)
 	if ((argc < 3 || argc > 5) || (strcmp(argv[1], "default") != 0 &&
 	    strcmp(argv[1], "slice") != 0)) {
 		fprintf(stderr, "usage: %s --clock | default|slice "
-		    "stream.sdp|trace|marker [card [threads|render-node]]\n", argv[0]);
+		    "stream.sdp|trace|marker [card [plane|threads|render-node]]\n", argv[0]);
 		return 2;
 	}
 	low = strcmp(argv[1], "slice") == 0;

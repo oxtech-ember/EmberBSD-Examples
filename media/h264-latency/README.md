@@ -84,7 +84,18 @@ This test leaves the last image on the dedicated display. It does not restore
 a desktop session.
 
 The worker waits for each flip before it takes the next frame. A queue of
-flips would add one refresh period of delay.
+flips would add one refresh period of delay. A missed refresh has the same
+effect: each later frame waits for the previous flip. The worker then drops one
+frame that waited more than 5 ms, at most once in half a second. The next frame
+finds a free display.
+
+Use `--convert plane` if the primary plane supports `YUV420`, as on the
+Allwinner A733. The display controller converts the colors and scales the
+picture. The worker only copies the decoded planes into a dumb buffer. This
+is the fastest method, and it needs neither the GPU nor a scaler.
+The A733 reduces a picture to not less than one half of its size.
+Use even dimensions and limited-range YUV420P. BT.709 frames select this
+matrix. All other frames use BT.601.
 
 The default converter uses libswscale.
 Use `--convert threads` to compare two scaler threads with the frame API.

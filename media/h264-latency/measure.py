@@ -180,7 +180,7 @@ def main():
     parser.add_argument("--input", choices=("stream.sdp", "trace", "marker"),
                         default="stream.sdp")
     parser.add_argument("--card", help="dedicated KMS device on the target")
-    parser.add_argument("--convert", help="threads or a GLES render node on the target")
+    parser.add_argument("--convert", help="plane, threads or a GLES render node on the target")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--join", type=int, default=0,
                         help="start this many frames after an IDR picture")

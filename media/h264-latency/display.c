@@ -17,6 +17,7 @@
 #include <drm_fourcc.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
 
 #include "display.h"
@@ -26,6 +27,8 @@ static uint32_t in_fence;
 #endif
 
 static const char *render;
+/* The display controller converts and scales the decoded planes. */
+static int planar;
 static int fd = -1;
 static uint32_t crtc, plane, output, mode_id, fb_id;
 static drmModeModeInfo mode;
@@ -35,6 +38,7 @@ static pthread_t thread;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static AVFrame *latest, *dst;
+static int64_t arrival;
 static int done, failed, ready;
 
 static uint32_t
@@ -100,11 +104,11 @@ out:
 
 /* Dumb buffers are linear storage. The image format belongs to the user. */
 static int
-map_surface(struct surface *b, uint32_t bytes, uint32_t rows)
+map_surface(struct surface *b, uint32_t bytes, uint32_t rows, uint32_t bpp)
 {
 	uint64_t offset;
 
-	if (drmModeCreateDumbBuffer(fd, (bytes + 3) / 4, rows, 32, 0,
+	if (drmModeCreateDumbBuffer(fd, (bytes * 8 + bpp - 1) / bpp, rows, bpp, 0,
 	    &b->handle, &b->pitch, &b->size) || b->pitch < bytes ||
 	    b->pitch > INT_MAX || b->size < (uint64_t)b->pitch * rows ||
 	    b->size > SIZE_MAX ||
@@ -139,6 +143,44 @@ framebuffer(struct surface *b)
 	    DRM_FORMAT_XRGB8888, handles, pitches, offsets, &b->fb, 0);
 }
 
+/* Copy the decoded planes. Return 1 if the plane needs a new geometry. */
+static int
+copy_planes(const AVFrame *f, struct surface *b)
+{
+	static int width, height;
+	static enum AVColorSpace colorspace;
+	uint32_t w = (uint32_t)f->width, h = (uint32_t)f->height;
+	uint32_t chroma = b->pitch / 2;
+	uint32_t handles[4] = {b->handle, b->handle, b->handle};
+	uint32_t pitches[4] = {b->pitch, chroma, chroma};
+	uint32_t offsets[4] = {0, b->pitch * h, b->pitch * h + chroma * h / 2};
+	uint8_t *data[4] = {b->pixels, b->pixels + offsets[1],
+	    b->pixels + offsets[2]};
+	int strides[4] = {(int)b->pitch, (int)chroma, (int)chroma};
+	int changed = width != f->width || height != f->height ||
+	    colorspace != f->colorspace;
+
+	if (f->format != AV_PIX_FMT_YUV420P || f->color_range == AVCOL_RANGE_JPEG ||
+	    ((w | h) & 1) || w > b->pitch || b->size < (uint64_t)b->pitch * h * 3 / 2)
+		return -1;
+	if (b->width != f->width || b->height != f->height) {
+		if (b->fb)
+			drmModeRmFB(fd, b->fb);
+		b->fb = 0;
+		if (drmModeAddFB2(fd, w, h, DRM_FORMAT_YUV420, handles, pitches,
+		    offsets, &b->fb, 0))
+			return -1;
+		b->width = f->width;
+		b->height = f->height;
+	}
+	av_image_copy(data, strides, (const uint8_t *const *)f->data, f->linesize,
+	    AV_PIX_FMT_YUV420P, f->width, f->height);
+	width = f->width;
+	height = f->height;
+	colorspace = f->colorspace;
+	return changed;
+}
+
 #ifdef H264_GLES
 int
 display_plane(struct surface *b, int w, int h)
@@ -146,7 +188,7 @@ display_plane(struct surface *b, int w, int h)
 	int dma;
 
 	display_unmap(b);
-	if (map_surface(b, (uint32_t)w, (uint32_t)h) ||
+	if (map_surface(b, (uint32_t)w, (uint32_t)h, 32) ||
 	    drmPrimeHandleToFD(fd, b->handle, DRM_CLOEXEC | DRM_RDWR, &dma))
 		return -1;
 	return dma;
@@ -170,23 +212,40 @@ import_buffer(unsigned i)
 static int
 modeset(drmModeAtomicReq *req)
 {
-	static const char *names[] = {"CRTC_ID", "SRC_X", "SRC_Y",
-	    "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"};
-	uint64_t v[] = {crtc, 0, 0, (uint64_t)mode.hdisplay << 16,
-	    (uint64_t)mode.vdisplay << 16, 0, 0, mode.hdisplay, mode.vdisplay};
-
-	if (drmModeAtomicAddProperty(req, crtc,
+	return drmModeAtomicAddProperty(req, crtc,
 	    property(crtc, DRM_MODE_OBJECT_CRTC, "MODE_ID"), mode_id) < 0 ||
 	    drmModeAtomicAddProperty(req, crtc,
 	    property(crtc, DRM_MODE_OBJECT_CRTC, "ACTIVE"), 1) < 0 ||
 	    drmModeAtomicAddProperty(req, output,
-	    property(output, DRM_MODE_OBJECT_CONNECTOR, "CRTC_ID"), crtc) < 0)
-		return -1;
+	    property(output, DRM_MODE_OBJECT_CONNECTOR, "CRTC_ID"), crtc) < 0 ||
+	    drmModeAtomicAddProperty(req, plane,
+	    property(plane, DRM_MODE_OBJECT_PLANE, "CRTC_ID"), crtc) < 0 ? -1 : 0;
+}
+
+/* Place a source picture of sw x sh in a centered rectangle of w x h. */
+static int
+geometry(drmModeAtomicReq *req, int sw, int sh, int w, int h)
+{
+	static const char *names[] = {"SRC_X", "SRC_Y", "SRC_W", "SRC_H",
+	    "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"};
+	uint64_t v[] = {0, 0, (uint64_t)sw << 16, (uint64_t)sh << 16,
+	    (uint64_t)(mode.hdisplay - w) / 2, (uint64_t)(mode.vdisplay - h) / 2,
+	    (uint64_t)w, (uint64_t)h};
+
 	for (unsigned i = 0; i < sizeof(v) / sizeof(v[0]); i++)
 		if (drmModeAtomicAddProperty(req, plane,
 		    property(plane, DRM_MODE_OBJECT_PLANE, names[i]), v[i]) < 0)
 			return -1;
 	return 0;
+}
+
+/* The property values are the DRM_COLOR_YCBCR numbers of the kernel. */
+static int
+encoding(drmModeAtomicReq *req, const AVFrame *f)
+{
+	return drmModeAtomicAddProperty(req, plane,
+	    property(plane, DRM_MODE_OBJECT_PLANE, "COLOR_ENCODING"),
+	    f->colorspace == AVCOL_SPC_BT709) < 0 ? -1 : 0;
 }
 
 static int
@@ -254,7 +313,7 @@ show(const AVFrame *f, unsigned index, int first)
 	struct surface *b = &buffers[index];
 	uint32_t flags = DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT;
 	drmModeAtomicReq *req = NULL;
-	int rc = -1, fence = -1;
+	int rc = -1, fence = -1, moved = first;
 	int64_t deadline, begin = now_us();
 	int w = mode.hdisplay, h = mode.vdisplay;
 
@@ -282,7 +341,11 @@ show(const AVFrame *f, unsigned index, int first)
 			return -1;
 	} else
 #endif
-	if (scale(f, b, w, h))
+	if (planar) {
+		moved = copy_planes(f, b);
+		if (moved < 0)
+			return -1;
+	} else if (scale(f, b, w, h))
 		return -1;
 	event_row("convert", f->pts, begin);
 	event_row("submit", f->pts, now_us());
@@ -299,6 +362,11 @@ show(const AVFrame *f, unsigned index, int first)
 		if (modeset(req))
 			goto out;
 	}
+	if (moved && (planar ? geometry(req, f->width, f->height, w, h) ||
+	    encoding(req, f) :
+	    geometry(req, mode.hdisplay, mode.vdisplay, mode.hdisplay,
+	    mode.vdisplay)))
+		goto out;
 	if (drmModeAtomicAddProperty(req, plane, fb_id, b->fb) < 0)
 		goto out;
 	/* A flip can precede completion of the previous commit's cleanup. */
@@ -343,11 +411,32 @@ prepare(void)
 	return rc;
 }
 
+/*
+ * After one missed refresh, each frame waits for the flip of the previous
+ * frame. This adds up to one refresh period until the phase changes. Drop a
+ * frame that waited for long, so that the next frame finds a free display.
+ * Do this at most once in half a second.
+ */
+#define LATE_US 5000
+
+static int
+late(int64_t since)
+{
+	static int64_t dropped;
+	int64_t now = now_us();
+
+	if (now - since < LATE_US || now - dropped < 500000)
+		return 0;
+	dropped = now;
+	return 1;
+}
+
 /* The decoder can replace the one frame that waits for the worker. */
 static void *
 worker(void *unused)
 {
 	AVFrame *f;
+	int64_t since;
 	unsigned index = 0;
 	int rc = prepare();
 
@@ -363,9 +452,14 @@ worker(void *unused)
 			pthread_cond_wait(&wake, &lock);
 		f = latest;
 		latest = NULL;
+		since = arrival;
 		pthread_mutex_unlock(&lock);
 		if (!f)
 			break;
+		if (late(since)) {
+			av_frame_free(&f);
+			continue;
+		}
 		rc = show(f, index, 0);
 		av_frame_free(&f);
 		index = (index + 1) % DISPLAY_BUFFERS;
@@ -397,6 +491,7 @@ display_offer(const AVFrame *f)
 	pthread_mutex_lock(&lock);
 	av_frame_free(&latest);
 	latest = copy;
+	arrival = now_us();
 	rc = failed ? AVERROR(EIO) : 0;
 	pthread_cond_signal(&wake);
 	pthread_mutex_unlock(&lock);
@@ -420,7 +515,9 @@ display_open(const char *path, const char *method)
 	uint64_t monotonic;
 	int rc;
 
-	if (method && strcmp(method, "threads") == 0) {
+	if (method && strcmp(method, "plane") == 0) {
+		planar = 1;
+	} else if (method && strcmp(method, "threads") == 0) {
 		dst = av_frame_alloc();
 		scaler = sws_alloc_context();
 		if (!dst || !scaler)
@@ -444,8 +541,9 @@ display_open(const char *path, const char *method)
 		goto fail;
 	if (!render) {
 		for (int i = 0; i < DISPLAY_BUFFERS; i++)
-			if (map_surface(&buffers[i], 4U * mode.hdisplay,
-			    mode.vdisplay) || framebuffer(&buffers[i]))
+			if (planar ? map_surface(&buffers[i], 1920, 1088 * 3 / 2, 8) :
+			    map_surface(&buffers[i], 4U * mode.hdisplay,
+			    mode.vdisplay, 32) || framebuffer(&buffers[i]))
 				goto fail;
 	}
 	if (pthread_create(&thread, NULL, worker, NULL))
