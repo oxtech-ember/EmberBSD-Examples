@@ -21,6 +21,7 @@
 #include <libswscale/swscale.h>
 
 #include "display.h"
+#include "pace.h"
 #ifdef H264_GLES
 #include "gles.h"
 static uint32_t in_fence;
@@ -290,7 +291,7 @@ event_row(const char *name, int64_t pts, int64_t stamp)
 }
 
 static int
-finish_flip(const struct surface *b, int64_t pts)
+finish_flip(const struct surface *b, int64_t pts, int64_t *shown)
 {
 	struct drm_event_vblank event;
 	struct pollfd pfd = {.fd = fd, .events = POLLIN};
@@ -304,17 +305,18 @@ finish_flip(const struct surface *b, int64_t pts)
 		return -1;
 	stamp = (int64_t)event.tv_sec * 1000000 + event.tv_usec;
 	event_row("flip", pts, stamp);
+	*shown = stamp;
 	return 0;
 }
 
 static int
-show(const AVFrame *f, unsigned index, int first)
+show(const AVFrame *f, unsigned index, int first, int64_t since)
 {
 	struct surface *b = &buffers[index];
 	uint32_t flags = DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT;
 	drmModeAtomicReq *req = NULL;
 	int rc = -1, fence = -1, moved = first;
-	int64_t deadline, begin = now_us();
+	int64_t deadline, ready_at, shown, begin = now_us();
 	int w = mode.hdisplay, h = mode.vdisplay;
 
 	/* Fit the square-pixel test picture without stretching it. */
@@ -348,7 +350,8 @@ show(const AVFrame *f, unsigned index, int first)
 	} else if (scale(f, b, w, h))
 		return -1;
 	event_row("convert", f->pts, begin);
-	event_row("submit", f->pts, now_us());
+	ready_at = now_us();
+	event_row("submit", f->pts, ready_at);
 	req = drmModeAtomicAlloc();
 	if (!req)
 		goto out;
@@ -376,7 +379,11 @@ show(const AVFrame *f, unsigned index, int first)
 			goto out;
 	}
 	/* A second queued frame would add one refresh period of delay. */
-	rc = finish_flip(b, f->pts);
+	rc = finish_flip(b, f->pts, &shown);
+	/* The display engine needs about 2 ms before a refresh, the GPU pass 3. */
+	if (!rc && since)
+		pace_frame(f->pts, since, shown,
+		    ready_at - begin + (render ? 5000 : 2000));
 out:
 	if (fence >= 0)
 		close(fence);
@@ -402,10 +409,10 @@ prepare(void)
 			memset(f->data[i], i ? 128 : 16,
 			    (size_t)f->linesize[i] * (i ? 32 : 64));
 		f->colorspace = AVCOL_SPC_SMPTE170M;
-		rc = show(f, 0, 1);
+		rc = show(f, 0, 1, 0);
 		f->colorspace = AVCOL_SPC_BT709;
 		if (!rc)
-			rc = show(f, 1, 0);
+			rc = show(f, 1, 0, 0);
 	}
 	av_frame_free(&f);
 	return rc;
@@ -415,9 +422,8 @@ prepare(void)
  * After one missed refresh, each frame waits for the flip of the previous
  * frame. This adds up to one refresh period until the phase changes. Drop a
  * frame that waited for long, so that the next frame finds a free display.
- * Do this at most once in half a second.
+ * If the screen follows the video, the phase does not change by itself.
  */
-#define LATE_US 5000
 
 static int
 late(int64_t since)
@@ -425,7 +431,8 @@ late(int64_t since)
 	static int64_t dropped;
 	int64_t now = now_us();
 
-	if (now - since < LATE_US || now - dropped < 500000)
+	if (pace_locked() ? now - since < 1500 || now - dropped < 100000 :
+	    now - since < 5000 || now - dropped < 500000)
 		return 0;
 	dropped = now;
 	return 1;
@@ -460,7 +467,7 @@ worker(void *unused)
 			av_frame_free(&f);
 			continue;
 		}
-		rc = show(f, index, 0);
+		rc = show(f, index, 0, since);
 		av_frame_free(&f);
 		index = (index + 1) % DISPLAY_BUFFERS;
 	}
@@ -546,6 +553,7 @@ display_open(const char *path, const char *method)
 			    mode.vdisplay, 32) || framebuffer(&buffers[i]))
 				goto fail;
 	}
+	pace_open(fd);
 	if (pthread_create(&thread, NULL, worker, NULL))
 		goto fail;
 	pthread_mutex_lock(&lock);

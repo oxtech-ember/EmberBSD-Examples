@@ -89,6 +89,20 @@ effect: each later frame waits for the previous flip. The worker then drops one
 frame that waited more than 5 ms, at most once in half a second. The next frame
 finds a free display.
 
+### Refresh that follows the video
+
+The EmberBSD driver of the Allwinner A733 can change the refresh period by up to
+two percent without a restart of the HDMI link. `pace.c` uses this control
+automatically for each output method. It computes the frame rate from the RTP
+timestamps. It then moves the refresh until each frame arrives shortly before
+the next refresh, with a reserve for the slowest frames. The lock needs a few
+seconds. Without driver support, or if the rate of the source is outside of the
+limits, the refresh does not change. The kernel restores the normal period when
+the program ends.
+
+The interface is
+[`ember_drm_refresh.h`](https://github.com/oxtech-ember/EmberBSD/blob/main/sys/external/bsd/drm2/include/drm/ember_drm_refresh.h).
+
 Use `--convert plane` if the primary plane supports `YUV420`, as on the
 Allwinner A733. The display controller converts the colors and scales the
 picture. The worker only copies the decoded planes into a dumb buffer. This
@@ -144,17 +158,29 @@ Here `measure.py` starts `h264-receive`. Install `h264-qt` under this name
 or use a wrapper that sets the session variables `XDG_RUNTIME_DIR` and
 `WAYLAND_DISPLAY`.
 
-The program opens a full-screen Qt window with a Wayland subsurface for the
-video. Four scaler threads write each frame to a linear XRGB8888 buffer of
-the display controller. KWin can scan out this buffer without a copy or a
-GPU pass. Draw controls in the Qt window only when they are necessary: an
-overlapping surface makes the compositor use the GPU again.
+The program opens a full-screen Qt window. The video has its own Wayland surface
+with NV12 buffers of the display controller. The program copies the decoded
+planes and does not scale or convert them. KWin gives such a buffer directly to
+the display controller if the primary plane supports NV12 and scaling, as on the
+Allwinner A733. This needs KWin with the EmberBSD patch
+`patch-14-plane-yuv-conversion`. Otherwise KWin uses the GPU.
+
+A surface with one black pixel covers the Qt window behind the video, because
+KWin accepts only this background for direct output. Put controls into another
+surface above the video, and only when they are necessary: an overlapping
+surface makes the compositor use the GPU again.
 
 `direct_flips` counts the frames that the compositor scanned out directly.
 It must be close to `total_flips`. The compositor commits at a fixed point
-before the refresh. `submit_to_flip_ms` contains this wait. KWin estimates
-its own render time from the last seconds. After slow desktop frames the
-delay is one refresh period higher for about 10 seconds.
+before the refresh, and `submit_to_flip_ms` contains this wait. The program
+keeps 6.5 ms between its commit and the refresh. This fits the default safety
+margin of KWin. If the session sets `KWIN_DRM_OVERRIDE_SAFETY_MARGIN`, add the
+difference to 1000 and set `H264_MARGIN_US`. For example, 4000 needs 9500.
+
+KWin plans the output from the render time of the last seconds. With
+`patch-15-scanout-render-time`, it ignores the slow desktop frames half a
+second after the start of direct output. Without this patch, the delay is up
+to two refresh periods higher for about 20 seconds.
 
 ## Interpret the report
 
