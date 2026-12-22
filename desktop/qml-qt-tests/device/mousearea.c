@@ -125,7 +125,7 @@ main(int argc, char **argv)
 	struct eqml_wsdisplay display = { .fd = -1 };
 	struct eqml_wsmouse mouse;
 	struct eqml_ui *ui = NULL;
-	struct sigaction sa;
+	struct sigaction sa, old;
 	struct eqml_wsmouse_event events[16];
 	uint16_t line[DISPLAY_WIDTH];
 	struct pollfd pfd;
@@ -151,7 +151,10 @@ main(int argc, char **argv)
 	if (sigemptyset(&sa.sa_mask) == -1 ||
 	    sigaction(SIGINT, &sa, NULL) == -1 ||
 	    sigaction(SIGTERM, &sa, NULL) == -1 ||
-	    sigaction(SIGHUP, &sa, NULL) == -1) {
+	    sigaction(SIGHUP, NULL, &old) == -1 ||
+	    /* Started with SIGHUP ignored, for example at boot: keep it so. */
+	    (old.sa_handler != SIG_IGN &&
+	    sigaction(SIGHUP, &sa, NULL) == -1)) {
 		perror("signal setup");
 		return 1;
 	}

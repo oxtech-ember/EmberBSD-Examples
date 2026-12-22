@@ -129,6 +129,8 @@ fi
 
 `/etc/rc` reads this file first, and only it gets the argument `autoboot`. The
 filesystems of `critical_filesystems_local`, for example `/tmp`, are not mounted
-yet. Check the file with `sh -n` before the restart: an error in it stops the
-boot. On ESP-Mosaico the program started 6 seconds after the reset. The login
-prompt came after 24 seconds.
+yet, and the root can still be read-only. The end of the boot scripts sends
+SIGHUP. The runner continues, because it was started with this signal ignored.
+Check the file with `sh -n` before the restart: an error in it stops the boot.
+On ESP-Mosaico the program started 6 seconds after the reset. The login prompt
+came after 24 seconds.
