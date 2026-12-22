@@ -36,7 +36,7 @@ static pthread_t thread;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static AVFrame *latest, *dst;
-static int done, failed;
+static int done, failed, ready;
 
 static uint32_t
 property(uint32_t object, uint32_t type, const char *name)
@@ -223,6 +223,14 @@ scale(const AVFrame *f, struct surface *b, int w, int h)
 	return 0;
 }
 
+/* The frames of prepare() carry no timestamp and stay out of the report. */
+static void
+event_row(const char *name, int64_t pts, int64_t stamp)
+{
+	if (pts != AV_NOPTS_VALUE)
+		printf("%s,%" PRId64 ",%" PRId64 ",0\n", name, pts, stamp);
+}
+
 static int
 finish_flip(void)
 {
@@ -241,7 +249,7 @@ finish_flip(void)
 	    event.crtc_id != crtc || event.tv_usec >= 1000000)
 		return -1;
 	stamp = (int64_t)event.tv_sec * 1000000 + event.tv_usec;
-	printf("flip,%" PRId64 ",%" PRId64 ",0\n", pending_pts, stamp);
+	event_row("flip", pending_pts, stamp);
 	return 0;
 }
 
@@ -281,11 +289,11 @@ show(const AVFrame *f, unsigned index, int first)
 #endif
 	if (scale(f, b, w, h))
 		return -1;
-	printf("convert,%" PRId64 ",%" PRId64 ",0\n", f->pts, begin);
+	event_row("convert", f->pts, begin);
 	/* KMS can still own the previous two buffers during this draw. */
 	if (finish_flip())
 		goto out;
-	printf("submit,%" PRId64 ",%" PRId64 ",0\n", f->pts, now_us());
+	event_row("submit", f->pts, now_us());
 	req = drmModeAtomicAlloc();
 	if (!req)
 		goto out;
@@ -318,16 +326,47 @@ out:
 	return rc;
 }
 
+/* Set the mode and build both shaders before the first network frame. */
+static int
+prepare(void)
+{
+	AVFrame *f = av_frame_alloc();
+	int rc = -1;
+
+	if (!f)
+		return -1;
+	f->width = f->height = 64;
+	f->format = AV_PIX_FMT_YUV420P;
+	f->pts = AV_NOPTS_VALUE;
+	if (av_frame_get_buffer(f, 0) == 0) {
+		for (int i = 0; i < 3; i++)
+			memset(f->data[i], i ? 128 : 16,
+			    (size_t)f->linesize[i] * (i ? 32 : 64));
+		f->colorspace = AVCOL_SPC_SMPTE170M;
+		rc = show(f, 0, 1);
+		f->colorspace = AVCOL_SPC_BT709;
+		if (!rc)
+			rc = show(f, 1, 0);
+	}
+	av_frame_free(&f);
+	return rc;
+}
+
 /* The worker owns the pending flip. The decoder can replace one waiting frame. */
 static void *
 worker(void *unused)
 {
 	AVFrame *f;
-	unsigned index = 0;
-	int first = 1, rc = 0;
+	unsigned index = render ? 2 : 0;
+	int rc = prepare();
 
 	(void)unused;
-	for (;;) {
+	pthread_mutex_lock(&lock);
+	ready = 1;
+	failed = rc != 0;
+	pthread_cond_broadcast(&wake);
+	pthread_mutex_unlock(&lock);
+	while (!rc) {
 		pthread_mutex_lock(&lock);
 		while (!latest && !done)
 			pthread_cond_wait(&wake, &lock);
@@ -336,12 +375,9 @@ worker(void *unused)
 		pthread_mutex_unlock(&lock);
 		if (!f)
 			break;
-		rc = show(f, index, first);
+		rc = show(f, index, 0);
 		av_frame_free(&f);
-		if (rc)
-			break;
 		index = (index + 1) % (render ? DISPLAY_BUFFERS : 2);
-		first = 0;
 	}
 	if (finish_flip() || rc) {
 		fprintf(stderr, "KMS display failed (errno %d)\n", errno);
@@ -391,6 +427,7 @@ int
 display_open(const char *path, const char *method)
 {
 	uint64_t monotonic;
+	int rc;
 
 	if (method && strcmp(method, "threads") == 0) {
 		dst = av_frame_alloc();
@@ -422,7 +459,12 @@ display_open(const char *path, const char *method)
 	}
 	if (pthread_create(&thread, NULL, worker, NULL))
 		goto fail;
-	return 0;
+	pthread_mutex_lock(&lock);
+	while (!ready)
+		pthread_cond_wait(&wake, &lock);
+	rc = failed;
+	pthread_mutex_unlock(&lock);
+	return rc ? display_close() : 0;
 fail:
 	release();
 	return -1;

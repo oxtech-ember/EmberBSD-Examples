@@ -4,4 +4,5 @@
 
 int rtp_open(AVIOInterruptCB, int);
 int rtp_frame(AVPacket *);
+void rtp_request(void);
 int rtp_close(void);

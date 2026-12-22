@@ -85,12 +85,18 @@ def calibrate(args):
     return min(points[1:])
 
 
-def transmit(sock, frames, fps, seconds):
+def transmit(sock, frames, fps, seconds, join):
     start = now() + 150000
     seq = 0
     sent = {}
     for i in range(fps * seconds):
-        group = frames[i % len(frames)]
+        # A PLI moves the replay to an IDR, like an encoder on request.
+        try:
+            if sock.recv(64, socket.MSG_DONTWAIT)[1:2] == b"\xce":
+                join = -i
+        except BlockingIOError:
+            pass
+        group = frames[(i + join) % len(frames)]
         pts = i * 90000 // fps
         for packet in group:
             struct.pack_into("!HII", packet, 2, seq & 65535, 180000 + pts, 1234567)
@@ -147,6 +153,8 @@ def summarize(lines, sent, seconds, before, after):
             if len(start) == len(submit) == 1:
                 conversion.append(submit[0] - start[0])
                 scanout.append(events[0] - submit[0])
+    first = min((us[0] for us in rows["flip"].values()), default=None)
+    origin = sent[0] + o1 + (o2 - o1) * (sent[0] - t1) / (t2 - t1)
     counts = collections.Counter({k: len(v) for k, v in rows["frame"].items()})
     counts.update({k: len(v) for k, v in rows["drain"].items()})
     return dict(sent=len(sent), missing=len(sent.keys() - counts.keys()),
@@ -159,7 +167,9 @@ def summarize(lines, sent, seconds, before, after):
                 tx_to_frame_ms=percentiles(ready), flip_samples=len(flips),
                 tx_to_flip_ms=percentiles(flips), conversion_ms=percentiles(conversion),
                 submit_to_flip_ms=percentiles(scanout),
-                total_flips=sum(map(len, rows["flip"].values())))
+                first_flip_ms=first and round((first - origin) / 1000, 2),
+                total_flips=sum(map(len, rows["flip"].values())),
+                direct_flips=sum(map(len, rows["direct"].values())))
 
 
 def main():
@@ -172,6 +182,8 @@ def main():
     parser.add_argument("--card", help="dedicated KMS device on the target")
     parser.add_argument("--convert", help="threads or a GLES render node on the target")
     parser.add_argument("--seconds", type=int, default=30)
+    parser.add_argument("--join", type=int, default=0,
+                        help="start this many frames after an IDR picture")
     parser.add_argument("--address", help="target IPv4 address for RTP")
     args = parser.parse_args()
     if args.convert and not args.card:
@@ -179,6 +191,8 @@ def main():
     if args.seconds not in range(5, 121, 5):
         parser.error("use a multiple of five from 5 to 120 seconds")
     profile = PROFILES[args.profile]
+    if not 0 <= args.join < profile[2]:
+        parser.error("--join must be less than the frame rate")
     frames = fixture(*profile)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect((args.address or args.target.split("@")[-1],
@@ -193,7 +207,7 @@ def main():
             with remote(args, *cmd) as proc:
                 if proc.stdout.readline().strip() != "event,pts,monotonic_us,corrupt":
                     raise RuntimeError("receiver did not start")
-                sent = transmit(sock, frames, profile[2], args.seconds)
+                sent = transmit(sock, frames, profile[2], args.seconds, args.join)
                 lines = proc.stdout.readlines()
                 if proc.wait():
                     raise RuntimeError("receiver failed")

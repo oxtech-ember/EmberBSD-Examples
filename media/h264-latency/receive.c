@@ -68,6 +68,8 @@ decode(AVCodecContext *ctx, AVPacket *pkt, AVFrame *frame, unsigned *count)
 		printf("%s,%" PRId64 ",%" PRId64 ",%d\n",
 		    pkt ? "frame" : "drain", frame->pts, ready, corrupt);
 		++*count;
+		if (corrupt)
+			rtp_request();
 		rc = pkt && !corrupt ? display_offer(frame) : 0;
 		av_frame_unref(frame);
 		if (rc < 0)
@@ -180,7 +182,10 @@ main(int argc, char **argv)
 		printf("input,%" PRId64 ",%" PRId64 ",0\n", pkt->pts, d.last);
 		rc = decode(ctx, pkt, frame, &count);
 		av_packet_unref(pkt);
-		if (rc < 0)
+		/* A late join or a loss can leave units without parameter sets. */
+		if (rc == AVERROR_INVALIDDATA)
+			rtp_request();
+		else if (rc < 0)
 			goto out;
 	}
 	if (d.expired == 1) {

@@ -57,7 +57,12 @@ Both instrumented paths expect one source, payload type 96, a 90 kHz clock
 and a fixed 12-byte RTP header. The generator sends in-band parameter sets.
 The direct path accepts single NAL units, STAP-A and FU-A. It discards
 incomplete units on gaps or invalid fragments. It has no reordering or
-retransmission. Loss of the first parameter sets can stop decoding.
+retransmission. After a gap or a decoder error it sends an RTCP Picture
+Loss Indication to the source address of the RTP stream, at most ten times
+per second. The sender must accept reduced-size RTCP on its RTP port.
+`measure.py` then continues with an IDR picture, like an encoder on request.
+Without this reply the picture returns at the next periodic IDR.
+Use `--join N` to start the stream N frames after an IDR.
 Use SDP for other streams.
 
 ## Display
@@ -73,6 +78,8 @@ A worker fits the newest square-pixel frame to the display.
 It preserves the aspect ratio and fills unused space with black. One frame
 can wait for the worker. A newer frame replaces it without blocking decode.
 The worker reuses a buffer only after a later flip replaces it.
+The display opens before the first packet. The worker sets the mode and
+shows black frames, so the first video frame needs only one flip.
 This test leaves the last image on the dedicated display. It does not restore
 a desktop session.
 
@@ -108,6 +115,34 @@ Three sets of input planes and output buffers let the GPU render while
 one frame is on screen and one flip is pending. KMS waits for the GPU
 fence before it uses the output. The worker checks the previous flip
 before it submits the next one. It drains the last flip on exit.
+
+## Qt under a Wayland compositor
+
+Build with `-DH264_QT=ON`. Install the Qt 6 and Wayland development files,
+`wayland-protocols` and `wayland-scanner`. The account needs access to the
+display DRM node for dumb buffers. The compositor remains the DRM master.
+Set the display scale to 100%.
+
+```sh
+python3 measure.py user@board.local /home/user/video 720p60 --input marker \
+  --card qt --convert /dev/dri/card1
+```
+
+Here `measure.py` starts `h264-receive`. Install `h264-qt` under this name
+or use a wrapper that sets the session variables `XDG_RUNTIME_DIR` and
+`WAYLAND_DISPLAY`.
+
+The program opens a full-screen Qt window with a Wayland subsurface for the
+video. Four scaler threads write each frame to a linear XRGB8888 buffer of
+the display controller. KWin can scan out this buffer without a copy or a
+GPU pass. Draw controls in the Qt window only when they are necessary: an
+overlapping surface makes the compositor use the GPU again.
+
+`direct_flips` counts the frames that the compositor scanned out directly.
+It must be close to `total_flips`. The compositor commits at a fixed point
+before the refresh. `submit_to_flip_ms` contains this wait. KWin estimates
+its own render time from the last seconds. After slow desktop frames the
+delay is one refresh period higher for about 10 seconds.
 
 ## Interpret the report
 

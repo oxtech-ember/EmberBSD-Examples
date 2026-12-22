@@ -28,7 +28,8 @@ static int fd = -1;
 static AVIOInterruptCB stop;
 static atomic_int done;
 static int tracing, failure;
-static uint32_t base;
+static uint32_t base, source;
+static struct sockaddr_in peer;
 static pthread_t thread;
 
 static void *relay(void *);
@@ -93,13 +94,14 @@ rtp_read(uint8_t *buf, int trace)
 		struct cmsghdr align;
 		uint8_t bytes[CMSG_SPACE(sizeof(struct timeval))];
 	} control;
-	static uint32_t ssrc;
 	static int started;
+	struct sockaddr_in from;
 	struct pollfd pfd = {.fd = fd, .events = POLLIN};
 
 	while (trace ? !atomic_load(&done) : !stop.callback(stop.opaque)) {
 		struct iovec iov = {buf, MTU};
 		struct msghdr msg = {
+			.msg_name = &from, .msg_namelen = sizeof(from),
 			.msg_iov = &iov, .msg_iovlen = 1,
 			.msg_control = control.bytes, .msg_controllen = sizeof(control)
 		};
@@ -119,11 +121,12 @@ rtp_read(uint8_t *buf, int trace)
 			continue;
 		if (!started) {
 			base = AV_RB32(buf + 4);
-			ssrc = AV_RB32(buf + 8);
+			source = AV_RB32(buf + 8);
 			started = 1;
 		}
-		if (AV_RB32(buf + 8) != ssrc)
+		if (AV_RB32(buf + 8) != source)
 			continue;
+		peer = from;
 		if (buf[1] & 128) {
 			int64_t t = arrival(&msg);
 			if (t < 0)
@@ -134,6 +137,29 @@ rtp_read(uint8_t *buf, int trace)
 		return (int)n;
 	}
 	return AVERROR_EXIT;
+}
+
+/*
+ * Ask the sender for an IDR picture with a reduced-size RTCP PLI on the RTP
+ * port (RFC 4585, RFC 5506, RFC 5761).
+ * Without it the picture returns only at the next periodic IDR.
+ */
+void
+rtp_request(void)
+{
+	static int64_t last;
+	int64_t now = now_us();
+	uint8_t pli[12] = {0x81, 206, 0, 2};
+
+	if (fd < 0 || tracing || !peer.sin_port || now - last < 100000)
+		return;
+	last = now;
+	AV_WB32(pli + 4, source + 1);
+	AV_WB32(pli + 8, source);
+	/* A lost request is repeated for the next bad unit. */
+	(void)sendto(fd, pli, sizeof(pli), 0, (struct sockaddr *)&peer,
+	    sizeof(peer));
+	printf("request,0,%" PRId64 ",0\n", now);
 }
 
 /* Keep the normal demuxer and its socket intact for the control run. */
@@ -249,5 +275,6 @@ rtp_frame(AVPacket *p)
 		fprintf(stderr, "discard incomplete access unit at %" PRId64 "\n", p->pts);
 		av_packet_unref(p);
 		fragment = bad = 0;
+		rtp_request();
 	}
 }
