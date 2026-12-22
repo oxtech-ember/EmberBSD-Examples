@@ -29,8 +29,7 @@ static const char *render;
 static int fd = -1;
 static uint32_t crtc, plane, output, mode_id, fb_id;
 static drmModeModeInfo mode;
-static struct surface buffers[DISPLAY_BUFFERS], *pending;
-static int64_t pending_pts;
+static struct surface buffers[DISPLAY_BUFFERS];
 static struct SwsContext *scaler;
 static pthread_t thread;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
@@ -232,16 +231,12 @@ event_row(const char *name, int64_t pts, int64_t stamp)
 }
 
 static int
-finish_flip(void)
+finish_flip(const struct surface *b, int64_t pts)
 {
 	struct drm_event_vblank event;
 	struct pollfd pfd = {.fd = fd, .events = POLLIN};
-	struct surface *b = pending;
 	int64_t stamp;
 
-	if (!b)
-		return 0;
-	pending = NULL;
 	if (poll(&pfd, 1, 2000) != 1 || pfd.revents != POLLIN ||
 	    read(fd, &event, sizeof(event)) != (ssize_t)sizeof(event) ||
 	    event.base.type != DRM_EVENT_FLIP_COMPLETE ||
@@ -249,7 +244,7 @@ finish_flip(void)
 	    event.crtc_id != crtc || event.tv_usec >= 1000000)
 		return -1;
 	stamp = (int64_t)event.tv_sec * 1000000 + event.tv_usec;
-	event_row("flip", pending_pts, stamp);
+	event_row("flip", pts, stamp);
 	return 0;
 }
 
@@ -290,9 +285,6 @@ show(const AVFrame *f, unsigned index, int first)
 	if (scale(f, b, w, h))
 		return -1;
 	event_row("convert", f->pts, begin);
-	/* KMS can still own the previous two buffers during this draw. */
-	if (finish_flip())
-		goto out;
 	event_row("submit", f->pts, now_us());
 	req = drmModeAtomicAlloc();
 	if (!req)
@@ -315,9 +307,8 @@ show(const AVFrame *f, unsigned index, int first)
 		if (errno != EBUSY || now_us() >= deadline || poll(NULL, 0, 1))
 			goto out;
 	}
-	pending = b;
-	pending_pts = f->pts;
-	rc = render ? 0 : finish_flip();
+	/* A second queued frame would add one refresh period of delay. */
+	rc = finish_flip(b, f->pts);
 out:
 	if (fence >= 0)
 		close(fence);
@@ -352,12 +343,12 @@ prepare(void)
 	return rc;
 }
 
-/* The worker owns the pending flip. The decoder can replace one waiting frame. */
+/* The decoder can replace the one frame that waits for the worker. */
 static void *
 worker(void *unused)
 {
 	AVFrame *f;
-	unsigned index = render ? 2 : 0;
+	unsigned index = 0;
 	int rc = prepare();
 
 	(void)unused;
@@ -377,9 +368,9 @@ worker(void *unused)
 			break;
 		rc = show(f, index, 0);
 		av_frame_free(&f);
-		index = (index + 1) % (render ? DISPLAY_BUFFERS : 2);
+		index = (index + 1) % DISPLAY_BUFFERS;
 	}
-	if (finish_flip() || rc) {
+	if (rc) {
 		fprintf(stderr, "KMS display failed (errno %d)\n", errno);
 		pthread_mutex_lock(&lock);
 		failed = 1;
@@ -452,7 +443,7 @@ display_open(const char *path, const char *method)
 	    setup())
 		goto fail;
 	if (!render) {
-		for (int i = 0; i < 2; i++)
+		for (int i = 0; i < DISPLAY_BUFFERS; i++)
 			if (map_surface(&buffers[i], 4U * mode.hdisplay,
 			    mode.vdisplay) || framebuffer(&buffers[i]))
 				goto fail;

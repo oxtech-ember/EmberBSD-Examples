@@ -83,7 +83,10 @@ shows black frames, so the first video frame needs only one flip.
 This test leaves the last image on the dedicated display. It does not restore
 a desktop session.
 
-The default converter uses libswscale and two display buffers.
+The worker waits for each flip before it takes the next frame. A queue of
+flips would add one refresh period of delay.
+
+The default converter uses libswscale.
 Use `--convert threads` to compare two scaler threads with the frame API.
 Decoder threads are independent.
 
@@ -111,10 +114,8 @@ Use even dimensions and limited-range YUV420P with BT.601 or BT.709.
 Each matrix has a separate shader. Unspecified coefficients select BT.601.
 An unsupported input, import or fence stops the GPU test.
 
-Three sets of input planes and output buffers let the GPU render while
-one frame is on screen and one flip is pending. KMS waits for the GPU
-fence before it uses the output. The worker checks the previous flip
-before it submits the next one. It drains the last flip on exit.
+KMS waits for the GPU fence before it uses the output. The copy of the
+planes and the GPU pass must fit in one refresh period.
 
 ## Qt under a Wayland compositor
 
@@ -165,8 +166,8 @@ Keep loss, duplication and error counts for the complete run.
   can indicate skipped frames. Divide `flip_samples` by the stream duration
   minus two seconds for the rate of matched frames.
 * `conversion_ms` runs from the start of preparation to the atomic request.
-  With GLES it includes any wait for the previous flip. The interval
-  `submit_to_flip_ms` includes any remaining GPU work and KMS scheduling.
+  The interval `submit_to_flip_ms` includes any remaining GPU work and
+  KMS scheduling.
   Both use displayed frames. Neither interval isolates shader time.
 * Use the minimum of 30 clock round trips before and after transmission.
   Interpolate the two offsets. Compare small changes with `offset_half_rtt_ms`

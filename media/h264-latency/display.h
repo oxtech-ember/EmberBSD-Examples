@@ -2,8 +2,8 @@
 #include <stdint.h>
 #include <libavutil/frame.h>
 
-/* One buffer on screen, one pending flip and one GPU render target. */
-#define DISPLAY_BUFFERS 3
+/* One buffer on screen and one for the next frame. */
+#define DISPLAY_BUFFERS 2
 
 struct surface {
 	uint8_t *pixels;
