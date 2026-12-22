@@ -113,3 +113,22 @@ shows a silver dial with a red needle. At y = 385, tap x = 364 (100%),
 up-left, then straight up. The digital value and amber
 marker follow each tap. The five discrete selections use the artwork and
 settled angles of the original Qt slider example.
+
+## Start at boot
+
+An appliance can show its picture before the boot scripts configure the network.
+Copy the program to the root filesystem and make sure that the pointer node is
+in `/dev`. Then put these lines at the start of `/etc/rc.conf`:
+
+```sh
+if [ "$1" = autoboot ]; then
+	(trap '' HUP INT QUIT
+	 exec /usr/bin/behavior /dev/ttyE0 /dev/wsmouse0 </dev/null >/dev/null 2>&1) &
+fi
+```
+
+`/etc/rc` reads this file first, and only it gets the argument `autoboot`. The
+filesystems of `critical_filesystems_local`, for example `/tmp`, are not mounted
+yet. Check the file with `sh -n` before the restart: an error in it stops the
+boot. On ESP-Mosaico the program started 6 seconds after the reset. The login
+prompt came after 24 seconds.
