@@ -77,7 +77,6 @@ struct viewport {
 	struct eqml_wsdisplay *display;
 	uint16_t x, y;
 	uint16_t *line;
-	int trace_frames;
 };
 
 static int
@@ -88,8 +87,6 @@ present(void *cookie, const struct eqml_scene *frame, const struct eqml_region *
 	if (eqml_wsdisplay_present_region_at(v->display, frame, NULL, v->x,
 	    v->y, region, v->line, DISPLAY_WIDTH) == -1)
 		return -1;
-	if (v->trace_frames && strcmp(SCENE_NAME, "behavior") == 0)
-		log_position(frame, 0xf800, "red");
 	return 0;
 }
 
@@ -132,8 +129,7 @@ main(int argc, char **argv)
 	uint64_t now;
 	int timeout, status = 1, ready, count, changed, result;
 	int trace_frames = argc > 1 && strcmp(argv[1], "--trace-frames") == 0;
-	struct viewport viewport = { .display = &display, .line = line,
-	    .trace_frames = trace_frames };
+	struct viewport viewport = { .display = &display, .line = line };
 	const char *display_path, *mouse_path;
 
 	if (trace_frames) {
@@ -259,6 +255,8 @@ main(int argc, char **argv)
 			perror("render");
 			goto out;
 		}
+		if (changed && trace_frames && strcmp(SCENE_NAME, "behavior") == 0)
+			log_position(eqml_ui_frame(ui), 0xf800, "red");
 	}
 	status = 0;
 out:
