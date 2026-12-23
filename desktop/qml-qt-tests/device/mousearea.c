@@ -192,6 +192,9 @@ main(int argc, char **argv)
 		perror("initial render");
 		goto out;
 	}
+	/* The first picture does not wait for the copies of the images. */
+	if (eqml_wsdisplay_accelerate(&display, &SCENE_SYMBOL) == 0)
+		(void)fprintf(stdout, "the pixel processor draws the images\n");
 	(void)fprintf(stdout, "presented %s %ux%u at x=%u y=%u\n", SCENE_NAME,
 	    SCENE_SYMBOL.width, SCENE_SYMBOL.height, viewport.x, viewport.y);
 	(void)fflush(stdout);
@@ -263,7 +266,8 @@ main(int argc, char **argv)
 			goto out;
 		}
 		changed |= result > 0;
-		if (changed && eqml_ui_present(ui, present, &viewport) == -1) {
+		if (changed && (eqml_ui_present(ui, present, &viewport) == -1 ||
+		    eqml_wsdisplay_flush(&display) == -1)) {
 			perror("render");
 			goto out;
 		}

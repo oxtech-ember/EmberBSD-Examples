@@ -31,9 +31,11 @@ mosaico-showcase /dev/ttyE0 /dev/wsmouse0
 
 To start it at boot, see [Start at boot](../qml-qt-tests/device/README.md#start-at-boot).
 
-On ESP-Mosaico the median time between frames is 33 ms on the first page, 21 ms
-on the second and 16 ms on the third. A page change draws 22 to 31 frames per
-second.
+On ESP-Mosaico the pixel processor draws the images. The median time between
+frames is 16 ms on all pages, and a page change draws 41 to 50 frames per second.
+A frame takes about 3 ms of processor time. On a system without a pixel
+processor the CPU draws, and the same board then needs 33 ms for a frame of the
+first page.
 
 ## Artwork
 
