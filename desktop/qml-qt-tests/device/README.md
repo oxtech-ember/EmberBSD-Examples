@@ -123,7 +123,7 @@ in `/dev`. Then put these lines at the start of `/etc/rc.conf`:
 ```sh
 if [ "$1" = autoboot ]; then
 	(trap '' HUP INT QUIT
-	 exec /usr/bin/behavior /dev/ttyE0 /dev/wsmouse0 </dev/null >/dev/null 2>&1) &
+	 exec /usr/bin/behavior --background /dev/ttyE0 /dev/wsmouse0 </dev/null >/dev/null 2>&1) &
 fi
 ```
 
@@ -131,6 +131,9 @@ fi
 filesystems of `critical_filesystems_local`, for example `/tmp`, are not mounted
 yet, and the root can still be read-only. The end of the boot scripts sends
 SIGHUP. The runner continues, because it was started with this signal ignored.
+`--background` gives the program the lowest priority. Without it, a scene that
+always moves takes the processor from the boot scripts and from the Wi-Fi
+authentication, which can then fail.
 Check the file with `sh -n` before the restart: an error in it stops the boot.
 On ESP-Mosaico the program started 6 seconds after the reset. The login prompt
 came after 24 seconds.

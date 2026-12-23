@@ -2,6 +2,7 @@
 /* Copyright (c) 2026 EmberBSD contributors. */
 
 #include <sys/types.h>
+#include <sys/resource.h>
 
 #include <errno.h>
 #include <limits.h>
@@ -128,18 +129,29 @@ main(int argc, char **argv)
 	struct pollfd pfd;
 	uint64_t now;
 	int timeout, status = 1, ready, count, changed, result;
-	int trace_frames = argc > 1 && strcmp(argv[1], "--trace-frames") == 0;
+	int trace_frames = 0;
 	struct viewport viewport = { .display = &display, .line = line };
 	const char *display_path, *mouse_path;
 
-	if (trace_frames) {
-		argc--;
-		argv++;
+	for (; argc > 1 && strncmp(argv[1], "--", 2) == 0; argc--, argv++) {
+		if (strcmp(argv[1], "--trace-frames") == 0) {
+			trace_frames = 1;
+		} else if (strcmp(argv[1], "--background") == 0) {
+			/* Other programs get the processor first. */
+			if (setpriority(PRIO_PROCESS, 0, PRIO_MAX) == -1) {
+				perror("set priority");
+				return 1;
+			}
+		} else {
+			argc = 5; /* show the usage */
+			break;
+		}
 	}
 	display_path = argc > 1 ? argv[1] : "/dev/ttyE0";
 	mouse_path = argc > 2 ? argv[2] : "/dev/wsmouse0";
 	if (argc > 3) {
-		(void)fprintf(stderr, "usage: %s [--trace-frames] [display [mouse]]\n", SCENE_NAME);
+		(void)fprintf(stderr, "usage: %s [--trace-frames] [--background] "
+		    "[display [mouse]]\n", SCENE_NAME);
 		return 2;
 	}
 	memset(&sa, 0, sizeof(sa));
