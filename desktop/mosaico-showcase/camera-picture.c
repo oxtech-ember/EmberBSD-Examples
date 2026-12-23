@@ -17,7 +17,8 @@ pixel(int32_t luma, int32_t red, int32_t green, int32_t blue)
 
 /* Five pairs of pixels give six pixels: the outer two of each five are
  * averages of two, and the middle one is a copy. A camera row becomes a column
- * of the picture, from the bottom to the top. */
+ * of the picture, from the bottom to the top. The first row is the last
+ * column. */
 static void
 picture_row(const uint8_t *in, uint16_t *picture)
 {
@@ -63,5 +64,5 @@ camera_picture(const uint8_t *uyvy, uint16_t *picture)
 
 	for (x = 0; x < PICTURE_WIDTH; x++)
 		picture_row(uyvy + ((x / 3 * 5 + rows[x % 3]) * CAMERA_WIDTH +
-		    skip) * 2, picture + x);
+		    skip) * 2, picture + PICTURE_WIDTH - 1 - x);
 }

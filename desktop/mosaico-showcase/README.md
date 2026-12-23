@@ -19,10 +19,10 @@ objects. The scene has no timer. The runner is the one of the
 and goes, and the program puts each picture into an `Image` with
 `eqml_ui_set_bitmap()`. The camera is on only while its page is on the screen. It
 starts and stops when the pages are at rest, because the driver calls take longer
-than one frame of the movement. `camera-picture.c` takes the middle of
-the UYVY frames of 640 × 480 pixels, turns it upright and reduces it to RGB565
-pictures of 288 × 288 pixels. Without a camera the
-page says so, and the other pages operate as before.
+than one frame of the movement. `camera-picture.c` takes the middle of the UYVY
+frames of 640 × 480 pixels. It turns the picture upright, corrects the mirrored
+sides and reduces it to 288 × 288 pixels in RGB565. Without a camera the page
+says so, and the other pages operate as before.
 
 ## Build and run
 

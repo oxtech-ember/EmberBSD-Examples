@@ -14,7 +14,8 @@
 #define PICTURE_HEIGHT 288
 
 /* Reduce a UYVY frame with the BT.601 video range to an RGB565 picture. The
- * module is on its side in the case, so also turn the picture to the left. */
+ * module is on its side in the case and its picture is mirrored, so also turn
+ * the picture to the left and exchange left and right. */
 void camera_picture(const uint8_t *uyvy, uint16_t *picture);
 
 #endif
