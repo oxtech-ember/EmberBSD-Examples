@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2026 EmberBSD contributors.
-// Three pages that show images with alpha, declared animations and touch.
+// Four pages that show images with alpha, declared animations, touch and a camera.
 import QtQuick
 
 Rectangle {
     id: screen
     width: 480; height: 480; color: "#0c0a1c"
+    signal cameraShown()
+    signal cameraHidden()
+    signal cameraTouched()
 
-    Image { source: "art/background.png" }
+    Image { id: background; source: "art/background.png" }
 
     // The far stars move less than the pages.
     Item { id: far; x: 0
@@ -70,7 +73,7 @@ Rectangle {
         }
     }
 
-    Item { id: pages; x: 0; width: 1440; height: 480
+    Item { id: pages; x: 0; width: 1920; height: 480
         Behavior on x { NumberAnimation { duration: 460; easing.type: Easing.OutCubic } }
 
         // Page 1: Ember. A touch lifts it, and it falls back.
@@ -510,9 +513,19 @@ Rectangle {
                 }
             }
         }
+
+        // Page 4: the program puts the camera picture on this page.
+        Item { x: 1440; width: 480; height: 480
+            Image { x: 40; y: 26; source: "art/title-camera.png" }
+            Image { id: cameraWait; x: 140; y: 247; source: "art/camera-wait.png" }
+            Image { id: cameraNone; x: 140; y: 247; source: "art/camera-none.png"; visible: false }
+            Item { x: 96; y: 116; width: 288; height: 288
+                MouseArea { anchors.fill: parent; onPressed: screen.cameraTouched() }
+            }
+        }
     }
 
-    Item { x: 117; y: 408; width: 246; height: 58
+    Item { x: 77; y: 408; width: 326; height: 58
         Image { source: "art/bar.png" }
         Image { id: marker; x: 6; y: 6; source: "art/marker.png"
             Behavior on x { NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
@@ -520,14 +533,21 @@ Rectangle {
         Image { x: 29; y: 15; source: "art/icon-flame.png" }
         Image { x: 109; y: 15; source: "art/icon-orbit.png" }
         Image { x: 189; y: 15; source: "art/icon-curve.png" }
+        Image { x: 269; y: 15; source: "art/icon-camera.png" }
         Item { x: 0; y: 0; width: 83; height: 58
-            MouseArea { anchors.fill: parent; onPressed: { pages.x = 0; far.x = 0; marker.x = 6 } }
+            MouseArea { anchors.fill: parent; onPressed: { pages.x = 0; far.x = 0; marker.x = 6; screen.cameraHidden() } }
         }
         Item { x: 83; y: 0; width: 80; height: 58
-            MouseArea { anchors.fill: parent; onPressed: { pages.x = -480; far.x = -40; marker.x = 86 } }
+            MouseArea { anchors.fill: parent; onPressed: { pages.x = -480; far.x = -40; marker.x = 86; screen.cameraHidden() } }
         }
-        Item { x: 163; y: 0; width: 83; height: 58
-            MouseArea { anchors.fill: parent; onPressed: { pages.x = -960; far.x = -80; marker.x = 166 } }
+        Item { x: 163; y: 0; width: 80; height: 58
+            MouseArea { anchors.fill: parent; onPressed: { pages.x = -960; far.x = -80; marker.x = 166; screen.cameraHidden() } }
+        }
+        Item { x: 243; y: 0; width: 83; height: 58
+            MouseArea { anchors.fill: parent; onPressed: { pages.x = -1440; far.x = -120; marker.x = 246; screen.cameraShown() } }
         }
     }
+
+    // Only the size of this image is important: camera.c replaces its pixels.
+    Image { id: cameraPicture; x: 96; y: 116; source: "art/camera-slot.png"; visible: false }
 }

@@ -114,6 +114,16 @@ up-left, then straight up. The digital value and amber
 marker follow each tap. The five discrete selections use the artwork and
 settled angles of the original Qt slider example.
 
+## Program code for a scene
+
+A scene can have its own program code, as in
+[Mosaico showcase](../../mosaico-showcase/camera.h). Define `SCENE_PROGRAM` as the
+name of a header that declares `program_start()`, `program_wait()`,
+`program_work()` and `program_stop()`. The runner calls the first one after it
+created the UI, and the last one at the end. It adds the descriptor and the
+timeout of `program_wait()` to its own `poll(2)`, and then calls
+`program_work()`.
+
 ## Start at boot
 
 An appliance can show its picture before the boot scripts configure the network.

@@ -202,6 +202,7 @@ def navigation():
     def pill(w, h):
         return drawn(w, h, lambda d, s: d.rounded_rectangle(
             (0, 0, w * s - 1, h * s - 1), radius=h * s // 2, fill=255))
+    # camera() draws the final bar. This one keeps the noise sequence.
     w, h = 246, 58
     edge = pill(w, h) - np.pad(pill(w - 2, h - 2), 1)
     save("bar.png", gradient(w, h, "#ffffff", "#ffd9c0"), pill(w, h) * 0.13 + np.clip(edge, 0, 1) * 0.22)
@@ -227,6 +228,33 @@ def navigation():
 
     for name, paint in (("flame", flame), ("orbit", orbit), ("curve", curve)):
         save(f"icon-{name}.png", np.ones((28, 28, 3)), drawn(28, 28, paint))
+
+
+def camera():
+    """The camera page. These images are last, so that the noise of the others stays."""
+    text("title-camera.png", [("Camera", "Light", 46, 4, "#ffffff", 1.0),
+                              ("Live from the sensor, 640x480 at 15 fps", "Regular", 17, 64,
+                               "#ffcfae", 0.92)], 400, 92)
+    text("camera-wait.png", [("Starting the camera", "Regular", 18, 1, "#ffffff", 0.8)], 200, 25)
+    text("camera-none.png", [("No camera", "Regular", 18, 1, "#ffffff", 0.8)], 200, 25)
+
+    def body(d, s):
+        d.rounded_rectangle((2 * s, 8 * s, 26 * s, 23.5 * s), radius=3.5 * s, fill=255)
+        d.polygon([(a * s, b * s) for a, b in ((9, 8.5), (11, 4.5), (17, 4.5), (19, 8.5))], fill=255)
+        d.ellipse((8.8 * s, 10.3 * s, 19.2 * s, 20.7 * s), fill=0)
+        d.ellipse((11.2 * s, 12.7 * s, 16.8 * s, 18.3 * s), fill=255)
+
+    save("icon-camera.png", np.ones((28, 28, 3)), drawn(28, 28, body))
+
+    def pill(w, h):
+        return drawn(w, h, lambda d, s: d.rounded_rectangle(
+            (0, 0, w * s - 1, h * s - 1), radius=h * s // 2, fill=255))
+
+    w, h = 326, 58
+    edge = pill(w, h) - np.pad(pill(w - 2, h - 2), 1)
+    save("bar.png", gradient(w, h, "#ffffff", "#ffd9c0"), pill(w, h) * 0.13 + np.clip(edge, 0, 1) * 0.22)
+    # The program puts the picture here. Only the size of this image is important.
+    save("camera-slot.png", np.zeros((288, 288, 3)))
 
 
 def lanes():
@@ -270,3 +298,4 @@ for index, value in enumerate(("Linear", "InOutSine", "OutCubic", "OutBack", "Ou
     text(f"label{index}.png", [(value, "Regular", 18, 1, "#ffffff", 0.9)], 96, 25, "left")
 navigation()
 lanes()
+camera()

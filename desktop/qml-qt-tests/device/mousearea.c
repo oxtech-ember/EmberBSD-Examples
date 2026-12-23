@@ -20,6 +20,43 @@
 
 extern const struct eqml_scene SCENE_SYMBOL;
 
+#ifdef SCENE_PROGRAM
+#include SCENE_PROGRAM
+#else
+/* A scene without its own program code. SCENE_PROGRAM names a header that
+ * declares these functions for a scene with some. */
+static int
+program_start(struct eqml_ui *ui)
+{
+	(void)ui;
+	return 0;
+}
+
+/* Set the descriptor to wait for, or -1. Return the timeout, or -1. */
+static int
+program_wait(struct pollfd *pfd, uint64_t now)
+{
+	(void)now;
+	pfd->fd = -1;
+	return -1;
+}
+
+/* Return 1 if the scene changed, 0 if not, and -1 for a fatal error. */
+static int
+program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
+{
+	(void)ui;
+	(void)pfd;
+	(void)now;
+	return 0;
+}
+
+static void
+program_stop(void)
+{
+}
+#endif
+
 #define DISPLAY_WIDTH 480
 #define DISPLAY_HEIGHT 480
 static volatile sig_atomic_t stop;
@@ -126,9 +163,9 @@ main(int argc, char **argv)
 	struct sigaction sa, old;
 	struct eqml_wsmouse_event events[16];
 	uint16_t line[DISPLAY_WIDTH];
-	struct pollfd pfd;
+	struct pollfd pfds[2], *const pfd = &pfds[0];
 	uint64_t now;
-	int timeout, status = 1, ready, count, changed, result;
+	int timeout, wait, status = 1, ready, count, changed, result;
 	int trace_frames = 0;
 	struct viewport viewport = { .display = &display, .line = line };
 	const char *display_path, *mouse_path;
@@ -181,6 +218,10 @@ main(int argc, char **argv)
 		perror("create UI");
 		goto out;
 	}
+	if (program_start(ui) == -1) {
+		perror("start the program of the scene");
+		goto out;
+	}
 	if (SCENE_SYMBOL.width > display.width || SCENE_SYMBOL.height > display.height) {
 		(void)fprintf(stderr, "scene exceeds the display size\n");
 		goto out;
@@ -198,16 +239,20 @@ main(int argc, char **argv)
 	(void)fprintf(stdout, "presented %s %ux%u at x=%u y=%u\n", SCENE_NAME,
 	    SCENE_SYMBOL.width, SCENE_SYMBOL.height, viewport.x, viewport.y);
 	(void)fflush(stdout);
-	pfd.fd = mouse.fd;
-	pfd.events = POLLIN;
+	pfd->fd = mouse.fd;
+	pfd->events = POLLIN;
 	while (!stop) {
 		if (monotonic_ms(&now) == -1) {
 			perror("clock_gettime");
 			goto out;
 		}
 		timeout = eqml_ui_timeout(ui, now);
-		pfd.revents = 0;
-		ready = poll(&pfd, 1, timeout);
+		pfds[1] = (struct pollfd){ .fd = -1, .events = POLLIN };
+		wait = program_wait(&pfds[1], now);
+		if (wait >= 0 && (timeout < 0 || wait < timeout))
+			timeout = wait;
+		pfd->revents = 0;
+		ready = poll(pfds, 2, timeout);
 		if (ready == -1) {
 			if (errno == EINTR)
 				continue;
@@ -215,7 +260,7 @@ main(int argc, char **argv)
 			goto out;
 		}
 		changed = 0;
-		if (ready > 0 && (pfd.revents & POLLIN)) {
+		if (ready > 0 && (pfd->revents & POLLIN)) {
 			do {
 				count = eqml_wsmouse_read(&mouse, events,
 				    sizeof(events) / sizeof(events[0]));
@@ -255,7 +300,7 @@ main(int argc, char **argv)
 			} while (count == (int)(sizeof(events) / sizeof(events[0])) &&
 			    !stop);
 		} else if (ready > 0 &&
-		    (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+		    (pfd->revents & (POLLERR | POLLHUP | POLLNVAL))) {
 			errno = EIO;
 			perror("wsmouse poll status");
 			goto out;
@@ -266,6 +311,12 @@ main(int argc, char **argv)
 			goto out;
 		}
 		changed |= result > 0;
+		result = program_work(ui, &pfds[1], now);
+		if (result == -1) {
+			perror("program of the scene");
+			goto out;
+		}
+		changed |= result;
 		if (changed && (eqml_ui_present(ui, present, &viewport) == -1 ||
 		    eqml_wsdisplay_flush(&display) == -1)) {
 			perror("render");
@@ -276,6 +327,7 @@ main(int argc, char **argv)
 	}
 	status = 0;
 out:
+	program_stop();
 	eqml_ui_destroy(ui);
 	if (eqml_wsmouse_close(&mouse) == -1) {
 		perror("close wsmouse");
