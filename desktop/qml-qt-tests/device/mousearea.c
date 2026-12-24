@@ -57,6 +57,20 @@ program_stop(void)
 }
 #endif
 
+#ifndef PROGRAM_POINTER
+/* A program can define PROGRAM_POINTER and this function to get each touch
+ * first. If it returns 1, the scene and the log do not get the touch. */
+static int
+program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
+{
+	(void)phase;
+	(void)x;
+	(void)y;
+	(void)now;
+	return 0;
+}
+#endif
+
 #define DISPLAY_WIDTH 480
 #define DISPLAY_HEIGHT 480
 static volatile sig_atomic_t stop;
@@ -269,6 +283,16 @@ main(int argc, char **argv)
 					goto out;
 				}
 				for (int i = 0; i < count; i++) {
+					{
+					int64_t local_x = (int64_t)events[i].x - viewport.x;
+					int64_t local_y = (int64_t)events[i].y - viewport.y;
+					int32_t x = local_x < INT32_MIN ? INT32_MIN :
+					    local_x > INT32_MAX ? INT32_MAX : (int32_t)local_x;
+					int32_t y = local_y < INT32_MIN ? INT32_MIN :
+					    local_y > INT32_MAX ? INT32_MAX : (int32_t)local_y;
+					if (program_pointer(events[i].phase, x, y,
+					    events[i].now_ms))
+						continue;
 					if (events[i].phase != EQML_MOVE) {
 						(void)fprintf(stdout,
 						    "pointer %s x=%ld y=%ld button=0x%08lx\n",
@@ -277,13 +301,6 @@ main(int argc, char **argv)
 						    (unsigned long)events[i].button);
 						(void)fflush(stdout);
 					}
-					{
-					int64_t local_x = (int64_t)events[i].x - viewport.x;
-					int64_t local_y = (int64_t)events[i].y - viewport.y;
-					int32_t x = local_x < INT32_MIN ? INT32_MIN :
-					    local_x > INT32_MAX ? INT32_MAX : (int32_t)local_x;
-					int32_t y = local_y < INT32_MIN ? INT32_MIN :
-					    local_y > INT32_MAX ? INT32_MAX : (int32_t)local_y;
 					result = eqml_ui_pointer(ui, events[i].phase,
 					    x, y, events[i].button,
 					    events[i].modifiers, events[i].now_ms);

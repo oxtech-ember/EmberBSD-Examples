@@ -1,0 +1,957 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+
+/*
+ * The settings of Spark. Each page is one function that draws the page and
+ * adds its touch areas. After a change the page is drawn again.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "device.h"
+#include "panel.h"
+#include "settings.h"
+#include "wifi.h"
+
+/* make-art.py puts the letters of these texts into the large font. */
+#define TITLE(text) text
+#ifndef SETTINGS_FILE
+#define SETTINGS_FILE "/var/db/spark-ui.conf"
+#endif
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define LEFT 28
+#define WIDE 424
+#define HEAD 84			/* rows above the list */
+#define END 480
+#define NEVER UINT64_MAX
+
+enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, RULES, MEMORY, MIND,
+	SCREEN, DEVICE };
+enum action { NONE, BACK, OPEN, NETWORK, KEY, SHIFT, SYMBOLS, ERASE, SPACE,
+	REVEAL, ENTER, TOGGLE, SLIDE, CHOOSE, REMEMBER, AGAIN, RESTART, NOTHING };
+
+struct zone {
+	int x, y, width, height;
+	enum action action;
+	int value;
+	int *target;
+};
+
+struct settings settings = { .camera = 1, .microphone = 1, .ask_outside = 1,
+    .aloud = 1, .volume = 67, .humor = 40, .read_rule = 0, .erase_rule = 1,
+    .power_rule = 1, .learn = 1, .brightness = 100, .sleep = 2 };
+static const struct {
+	const char *name;
+	int *value;
+	int limit;
+} saved[] = {
+	{ "camera", &settings.camera, 1 },
+	{ "microphone", &settings.microphone, 1 },
+	{ "ask-outside", &settings.ask_outside, 1 },
+	{ "aloud", &settings.aloud, 1 }, { "volume", &settings.volume, 100 },
+	{ "humor", &settings.humor, 100 },
+	{ "read-rule", &settings.read_rule, 2 },
+	{ "erase-rule", &settings.erase_rule, 2 },
+	{ "power-rule", &settings.power_rule, 2 },
+	{ "learn", &settings.learn, 1 },
+	{ "brightness", &settings.brightness, 100 },
+	{ "sleep", &settings.sleep, 3 }
+};
+static const uint64_t sleep_ms[] = { 60000, 300000, 900000, 0 };
+
+static struct {
+	enum page page;
+	struct zone zones[64];
+	size_t zone_count;
+	int pressed;		/* a zone, or -1 */
+	/* A redraw can move the zones under the finger, so keep these. */
+	struct zone down;
+	struct wifi_network down_network;
+	int down_y, last_y, moved, drawing;
+	int scroll, height;	/* of the list */
+	int speed;		/* of the list, in 1/16 pixels per step */
+	uint64_t moved_at, glide_at, redraw_at, restart_at;
+	struct wifi_network network;
+	char password[WIFI_PASSWORD + 1];
+	int shift, symbols, reveal;
+	int battery, no_brightness, remembered;
+	int leave;
+} s = { .pressed = -1, .glide_at = NEVER, .redraw_at = NEVER,
+    .restart_at = NEVER };
+
+void
+settings_load(void)
+{
+	char name[32];
+	int value, volume = 0;
+	FILE *f = fopen(SETTINGS_FILE, "r");
+
+	if (f != NULL) {
+		while (fscanf(f, "%31s %d", name, &value) == 2)
+			for (size_t i = 0; i < COUNT(saved); i++)
+				if (strcmp(name, saved[i].name) == 0 &&
+				    value >= 0 && value <= saved[i].limit)
+					*saved[i].value = value;
+		volume = 1;
+		(void)fclose(f);
+	}
+	/* A dark screen would hide the way to make it light. */
+	if (settings.brightness < 10)
+		settings.brightness = 10;
+	s.no_brightness = device_brightness(settings.brightness) == -1;
+	/* The mixer has a value of its own until the user selects one. */
+	if (volume)
+		(void)device_volume(settings.volume);
+}
+
+static void
+save(void)
+{
+	FILE *f = fopen(SETTINGS_FILE ".new", "w");
+	int error;
+
+	if (f == NULL)
+		return;
+	for (size_t i = 0; i < COUNT(saved); i++)
+		(void)fprintf(f, "%s %d\n", saved[i].name, *saved[i].value);
+	error = ferror(f);
+	if (fclose(f) != 0 || error)
+		(void)remove(SETTINGS_FILE ".new");
+	else
+		(void)rename(SETTINGS_FILE ".new", SETTINGS_FILE);
+}
+
+uint64_t
+settings_sleep_ms(void)
+{
+	return s.no_brightness ? 0 : sleep_ms[settings.sleep];
+}
+
+/* Add a touch area. Return nonzero while a finger is on it. */
+static int
+zone(int x, int y, int width, int height, enum action action, int value,
+    int *target)
+{
+	const size_t i = s.zone_count;
+
+	if (i == COUNT(s.zones))
+		return 0;
+	s.zones[s.zone_count++] = (struct zone){ x, y, width, height, action,
+	    value, target };
+	return s.pressed == (int)i && !s.moved;
+}
+
+static void
+head(enum font font, const char *title)
+{
+	panel_clip(0, HEAD);
+	panel_fill(0, 0, 480, HEAD, BG);
+	if (zone(0, 0, 84, HEAD, BACK, 0, NULL))
+		panel_round(16, 14, 56, 56, 18, CARD_ON);
+	panel_icon(ICON_BACK, 30, 28, CREAM);
+	/* The large font has only the letters of the titles. */
+	panel_text(font, 92, font == BOLD ? 31 : 28, 360, title, CREAM);
+}
+
+/* A page with a list starts and ends with these. */
+static int
+begin(const char *title)
+{
+	head(TITLE_FONT, title);
+	panel_clip(HEAD, END);
+	panel_fill(0, HEAD, 480, END - HEAD, BG);
+	return HEAD + 4 - s.scroll;
+}
+
+static void
+end(int y)
+{
+	s.height = y + s.scroll - HEAD + 12;
+	/* The scroll bar shows that there is more. */
+	if (s.height > END - HEAD) {
+		const int all = END - HEAD - 16;
+		const int size = all * (END - HEAD) / s.height;
+
+		panel_round(468, HEAD + 8 + (all - size) * s.scroll /
+		    (s.height - (END - HEAD)), 4, size, 2, CARD_ON);
+	}
+}
+
+static void
+note(int *y, const char *text)
+{
+	char line[160];
+
+	while (*text != '\0') {
+		const size_t length = strcspn(text, "\n");
+
+		(void)snprintf(line, sizeof(line), "%.*s", (int)length, text);
+		panel_text(SMALL, LEFT, *y, WIDE, line, MUTED);
+		*y += 26;
+		text += length + (text[length] == '\n');
+	}
+	*y += 8;
+}
+
+static void
+middle(int *y, const char *text)
+{
+	char line[160];
+
+	while (*text != '\0') {
+		const size_t length = strcspn(text, "\n");
+
+		(void)snprintf(line, sizeof(line), "%.*s", (int)length, text);
+		panel_text(SMALL, 240 - panel_text_width(SMALL, line) / 2, *y,
+		    WIDE, line, MUTED);
+		*y += 28;
+		text += length + (text[length] == '\n');
+	}
+}
+
+static void
+menu_row(int *y, enum icon icon, const char *title, const char *value,
+    enum page page)
+{
+	const int on = zone(LEFT, *y, WIDE, 76, OPEN, page, NULL);
+
+	panel_round(LEFT, *y, WIDE, 76, 18, on ? CARD_ON : CARD);
+	panel_icon(icon, 46, *y + 24, ORANGE);
+	panel_text(BOLD, 92, *y + 14, 310, title, CREAM);
+	panel_text(SMALL, 92, *y + 42, 310, value, MUTED);
+	panel_icon(ICON_NEXT, 412, *y + 24, MUTED);
+	*y += 86;
+}
+
+static void
+toggle(int *y, const char *title, const char *value, int *target)
+{
+	const int on = *target;
+
+	(void)zone(LEFT, *y, WIDE, 76, TOGGLE, 0, target);
+	panel_round(LEFT, *y, WIDE, 76, 18, CARD);
+	panel_text(BOLD, 48, *y + 14, 310, title, CREAM);
+	panel_text(SMALL, 48, *y + 42, 310, value, MUTED);
+	panel_round(376, *y + 22, 58, 32, 16, on ? MINT : CARD_ON);
+	panel_round(on ? 405 : 379, *y + 25, 26, 26, 13, on ? INK : MUTED);
+	*y += 86;
+}
+
+static void
+slider(int *y, const char *title, int *target, int least)
+{
+	const int length = 384, value = *target;
+	char text[8];
+
+	/* The area starts at the scale, so that a touch gives the value. */
+	(void)zone(48, *y + 40, length, 50, SLIDE, least, target);
+	panel_round(LEFT, *y, WIDE, 94, 18, CARD);
+	panel_text(BOLD, 48, *y + 14, 290, title, CREAM);
+	(void)snprintf(text, sizeof(text), "%d %%", value);
+	panel_text(BOLD, 432 - panel_text_width(BOLD, text), *y + 14, 80, text,
+	    MUTED);
+	panel_round(48, *y + 60, length, 8, 4, CARD_ON);
+	if (value * length / 100 >= 8)
+		panel_round(48, *y + 60, value * length / 100, 8, 4, ORANGE);
+	panel_round(48 + value * (length - 28) / 100, *y + 50, 28, 28, 14,
+	    CREAM);
+	*y += 104;
+}
+
+/* One of several answers to a question. */
+static void
+choice(int *y, const char *title, const char *const *names, int count,
+    int *target)
+{
+	const int width = 384 / count;
+
+	panel_round(LEFT, *y, WIDE, 98, 18, CARD);
+	panel_text(BOLD, 48, *y + 14, 384, title, CREAM);
+	panel_round(48, *y + 46, 384, 40, 14, BG);
+	for (int i = 0; i < count; i++) {
+		const int x = 48 + i * width;
+
+		(void)zone(x, *y + 40, width, 54, CHOOSE, i, target);
+		if (*target == i)
+			panel_round(x + 3, *y + 49, width - 6, 34, 12, ORANGE);
+		panel_text(SMALL, x + (width - panel_text_width(SMALL,
+		    names[i])) / 2, *y + 56, width, names[i],
+		    *target == i ? INK : MUTED);
+	}
+	*y += 108;
+}
+
+static void
+fact(int *y, const char *title, const char *value)
+{
+	panel_text(SMALL, 48, *y + 6, 180, title, MUTED);
+	panel_text(SMALL, 432 - panel_text_width(SMALL, value), *y + 6, 260,
+	    value, CREAM);
+	panel_fill(48, *y + 38, 384, 1, CARD_ON);
+	*y += 44;
+}
+
+static void
+button(int x, int y, int width, const char *label, enum action action,
+    int strong)
+{
+	const int on = zone(x, y, width, 60, action, 0, NULL);
+
+	panel_round(x, y, width, 60, 18, strong ? (on ? CREAM : ORANGE) :
+	    on ? CARD_ON : CARD);
+	panel_text(BOLD, x + (width - panel_text_width(BOLD, label)) / 2, y + 17,
+	    width, label, strong ? INK : CREAM);
+}
+
+static void
+draw_menu(void)
+{
+	static const char *const times[] = { "минуту", "5 минут", "15 минут" };
+	char text[96];
+	int y = begin(TITLE("Настройки"));
+
+	menu_row(&y, ICON_WIFI, "Wi-Fi", !wifi.available ? "Радио не отвечает" :
+	    wifi.connected ? wifi.name : "Не подключён", WIFI);
+	(void)snprintf(text, sizeof(text), "Камера %s · микрофон %s",
+	    settings.camera ? "видит" : "закрыта",
+	    settings.microphone ? "слышит" : "выключен");
+	menu_row(&y, ICON_EYE, "Глаза и уши", text, SENSES);
+	(void)snprintf(text, sizeof(text), "%s · юмор %d %%", settings.aloud ?
+	    "Отвечает вслух" : "Отвечает текстом", settings.humor);
+	menu_row(&y, ICON_SPEAKER, "Голос и характер", text, VOICE);
+	menu_row(&y, ICON_SHIELD, "Разрешения", "Что Spark делает сам", RULES);
+	menu_row(&y, ICON_BOOK, "Память", "Worktree · 6 случаев", MEMORY);
+	menu_row(&y, ICON_MIND, "Чем думает", "Сервер не подключён", MIND);
+	if (settings.sleep < 3)
+		(void)snprintf(text, sizeof(text), "Гаснет через %s",
+		    times[settings.sleep]);
+	menu_row(&y, ICON_SUN, "Экран", settings.sleep < 3 ? text :
+	    "Не гаснет", SCREEN);
+	if (s.battery > 0)
+		(void)snprintf(text, sizeof(text), "Батарея %d,%02d В",
+		    s.battery / 100, s.battery % 100);
+	menu_row(&y, ICON_BATTERY, "Устройство", s.battery > 0 ? text :
+	    "Версия и батарея", DEVICE);
+	end(y);
+}
+
+static uint16_t
+signal_color(int signal)
+{
+	return signal > -67 ? MINT : signal > -78 ? CREAM : MUTED;
+}
+
+static void
+draw_wifi(void)
+{
+	char name[33];
+	int y = begin(TITLE("Wi-Fi"));
+
+	if (wifi.connected) {
+		panel_round(LEFT, y, WIDE, 76, 18, CARD);
+		panel_icon(ICON_CHECK, 46, y + 24, MINT);
+		panel_text(BOLD, 92, y + 14, 340, wifi.name, CREAM);
+		panel_text(SMALL, 92, y + 42, 340, wifi.address[0] != '\0' ?
+		    wifi.address : "Жду адрес", MUTED);
+		y += 90;
+	}
+	panel_text(SMALL, LEFT, y + 4, WIDE, !wifi.available ?
+	    "wpa_supplicant не отвечает" : wifi.scanning ? "Ищу сети…" :
+	    wifi.count == 0 ? "Сетей не видно" : "Рядом", MUTED);
+	if (!wifi.scanning && zone(320, y - 10, 160, 48, AGAIN, 0, NULL))
+		panel_round(330, y - 6, 130, 36, 14, CARD_ON);
+	if (!wifi.scanning)
+		panel_text(SMALL, 452 - panel_text_width(SMALL, "Обновить"),
+		    y + 4, 120, "Обновить", ORANGE);
+	y += 38;
+	for (size_t i = 0; i < wifi.count; i++) {
+		const struct wifi_network *n = &wifi.networks[i];
+		const int known = n->security != WIFI_OTHER;
+		int on;
+
+		wifi_label(n, name);
+		if (wifi.connected && strcmp(name, wifi.name) == 0)
+			continue;
+		on = zone(LEFT, y, WIDE, 60, known ? NETWORK : NOTHING, (int)i,
+		    NULL);
+		panel_round(LEFT, y, WIDE, 60, 16, on ? CARD_ON : CARD);
+		panel_icon(ICON_WIFI, 46, y + 15, signal_color(n->signal));
+		panel_text(BOLD, 92, y + 16, known ? 290 : 180, name,
+		    known ? CREAM : MUTED);
+		if (!known)
+			panel_text(SMALL, 330, y + 19, 100, "не умею", MUTED);
+		else if (n->security != WIFI_OPEN)
+			panel_icon(ICON_LOCK, 408, y + 16, MUTED);
+		y += 68;
+	}
+	end(y);
+}
+
+static void
+draw_password(void)
+{
+	static const char *const letters[] = { "1234567890", "qwertyuiop",
+	    "asdfghjkl", "zxcvbnm" };
+	static const char *const signs[] = { "!@#$%^&*()", "-_=+[]{}\\|",
+	    ";:'\",.<>?", "/`~" };
+	const char *const *keys = s.symbols ? signs : letters;
+	char text[WIFI_PASSWORD * 3 + 1] = "", name[33], label[2] = "";
+	const size_t length = strlen(s.password);
+	const int enough = length >= 8;
+	int width, from;
+
+	wifi_label(&s.network, name);
+	head(BOLD, name);
+	panel_clip(HEAD, END);
+	panel_fill(0, HEAD, 480, END - HEAD, BG);
+	/* Show the end of a long password: there the user writes. */
+	panel_round(LEFT, 92, 262, 56, 16, CARD);
+	for (from = 0;; from++) {
+		text[0] = '\0';
+		for (size_t i = (size_t)from; i < length; i++)
+			(void)snprintf(text + strlen(text), 4, "%s",
+			    s.reveal ? (char[]){ s.password[i], '\0' } : "•");
+		width = panel_text_width(BOLD, text);
+		if (width <= 190)
+			break;
+	}
+	if (length == 0)
+		panel_text(SMALL, 56, 109, 190, "Пароль", MUTED);
+	panel_fill(panel_text(BOLD, 46, 107, 200, text, CREAM) + 2, 106, 2, 28,
+	    ORANGE);
+	explicit_memset(text, 0, sizeof(text));
+	if (zone(238, 88, 56, 64, REVEAL, 0, NULL))
+		panel_round(244, 96, 44, 48, 14, CARD_ON);
+	panel_icon(s.reveal ? ICON_EYE : ICON_EYE_OFF, 252, 106, MUTED);
+	{
+		const int on = zone(302, 88, 150, 64, enough ? ENTER : NOTHING, 0,
+		    NULL);
+
+		panel_round(302, 92, 150, 56, 16, !enough ? CARD :
+		    on ? CREAM : ORANGE);
+		panel_text(BOLD, 302 + (150 - panel_text_width(BOLD, "Войти")) /
+		    2, 107, 150, "Войти", enough ? INK : MUTED);
+	}
+	panel_text(SMALL, LEFT, 162, WIDE, enough ?
+	    "Пароль останется на этом устройстве." :
+	    "Не меньше 8 знаков.", MUTED);
+	for (int row = 0; row < 4; row++) {
+		const int count = (int)strlen(keys[row]), y = 192 + row * 58;
+		const int x = (480 - count * 47) / 2;
+
+		for (int i = 0; i < count; i++) {
+			int c = (unsigned char)keys[row][i], on;
+
+			if (s.shift && c >= 'a' && c <= 'z')
+				c -= 'a' - 'A';
+			on = zone(x + i * 47, y - 3, 47, 58, KEY, c, NULL);
+			panel_round(x + i * 47 + 2, y, 43, 52, 10,
+			    on ? ORANGE : CARD);
+			label[0] = (char)c;
+			panel_text(BOLD, x + i * 47 + 2 + (43 -
+			    panel_text_width(BOLD, label)) / 2, y + 13, 43,
+			    label, on ? INK : CREAM);
+		}
+	}
+	if (!s.symbols) {
+		const int on = zone(4, 363, 66, 58, SHIFT, 0, NULL);
+
+		panel_round(6, 366, 62, 52, 10, on || s.shift ? CREAM : CARD);
+		panel_icon(ICON_SHIFT, 23, 378, on || s.shift ? INK : CREAM);
+	}
+	panel_round(412, 366, 62, 52, 10, zone(410, 363, 70, 58, ERASE, 0,
+	    NULL) ? CARD_ON : CARD);
+	panel_icon(ICON_ERASE, 429, 378, CREAM);
+	panel_round(6, 424, 110, 50, 10, zone(0, 421, 118, 59, SYMBOLS, 0,
+	    NULL) ? CARD_ON : CARD);
+	panel_text(BOLD, 61 - panel_text_width(BOLD, s.symbols ? "abc" :
+	    "#+=") / 2, 436, 100, s.symbols ? "abc" : "#+=", CREAM);
+	panel_round(122, 424, 352, 50, 10, zone(120, 421, 360, 59, SPACE, 0,
+	    NULL) ? CARD_ON : CARD);
+	panel_text(SMALL, 298 - panel_text_width(SMALL, "пробел") / 2, 438, 200,
+	    "пробел", MUTED);
+}
+
+static void
+draw_join(void)
+{
+	char name[33];
+	int y = 250;
+
+	wifi_label(&s.network, name);
+	head(TITLE_FONT, TITLE("Подключение"));
+	panel_clip(HEAD, END);
+	panel_fill(0, HEAD, 480, END - HEAD, BG);
+	panel_icon(ICON_WIFI, 226, 140, wifi.join == WIFI_JOINED ? MINT :
+	    wifi.join == WIFI_REFUSED ? MUTED : ORANGE);
+	panel_text(BOLD, 240 - panel_text_width(BOLD, name) / 2, 186, 420, name,
+	    CREAM);
+	if (wifi.join == WIFI_JOINING) {
+		middle(&y, "Стучусь. Обычно хватает десяти секунд.");
+	} else if (wifi.join == WIFI_REFUSED) {
+		middle(&y, "Не пустили. Скорее всего, пароль не тот.\n"
+		    "Возвращаюсь в прежнюю сеть.");
+		button(106, 390, 268, "Попробовать ещё", REMEMBER, 1);
+	} else if (s.remembered) {
+		middle(&y, s.remembered == 1 ? "Запомнил. Дальше найду сам." :
+		    "Подключён, но записать не вышло.");
+		button(106, 390, 268, "Готово", BACK, 1);
+	} else {
+		middle(&y, "Я в сети. Запомнить её, чтобы подключаться\n"
+		    "самому после перезагрузки?");
+		button(LEFT, 390, 130, "Не надо", BACK, 0);
+		button(172, 390, 280, "Запомнить", REMEMBER, 1);
+	}
+}
+
+static void
+draw_voice(void)
+{
+	int y = begin(TITLE("Голос и характер"));
+
+	toggle(&y, "Отвечать вслух", settings.aloud ?
+	    "Текст на экране остаётся" : "Только текст", &settings.aloud);
+	slider(&y, "Громкость", &settings.volume, 0);
+	slider(&y, "Юмор", &settings.humor, 0);
+	note(&y, settings.humor == 0 ? "Факты, цифры, тишина." :
+	    settings.humor < 50 ? "Шучу редко и не над тобой." :
+	    settings.humor < 90 ? "Предупреждаю: мне нравится." :
+	    "Ты сам это выбрал.");
+	end(y);
+}
+
+static void
+draw_senses(void)
+{
+	int y = begin(TITLE("Глаза и уши"));
+
+	toggle(&y, "Камера", settings.camera ? "Включается только на осмотре" :
+	    "Закрыта, пока не включишь", &settings.camera);
+	toggle(&y, "Микрофон", settings.microphone ?
+	    "Слушает только по кнопке" : "Выключен", &settings.microphone);
+	toggle(&y, "Спрашивать перед отправкой", settings.ask_outside ?
+	    "Покажу, что и куда уйдёт" : "Отправляю сам",
+	    &settings.ask_outside);
+	note(&y, "Без разрешения кадры и звук не уходят\nс устройства.");
+	end(y);
+}
+
+static void
+draw_rules(void)
+{
+	static const char *const rules[] = { "Сам", "Спросить", "Никогда" };
+	int y = begin(TITLE("Разрешения"));
+
+	choice(&y, "Читать показания", rules, 3, &settings.read_rule);
+	choice(&y, "Стирать коды, менять настройки", rules, 3,
+	    &settings.erase_rule);
+	choice(&y, "Включать питание и реле", rules, 3, &settings.power_rule);
+	note(&y, "Правила общие для всех модулей.\n"
+	    "Новый модуль их не расширяет.");
+	end(y);
+}
+
+static void
+draw_memory(void)
+{
+	int y = begin(TITLE("Память"));
+
+	toggle(&y, "Учиться на случаях", settings.learn ?
+	    "Итог ремонта идёт в базу" : "Ничего не записываю",
+	    &settings.learn);
+	fact(&y, "Рабочая папка", "Гараж");
+	fact(&y, "Случаев", "6");
+	fact(&y, "Последний", "Катушка, цилиндр 3");
+	fact(&y, "Ждёт отправки", "1");
+	y += 12;
+	note(&y, "Макет: база Worktree пока\nне подключена.");
+	end(y);
+}
+
+static void
+draw_mind(void)
+{
+	int y = begin(TITLE("Чем думает"));
+
+	fact(&y, "Где", "На сервере");
+	fact(&y, "Сервер", "не задан");
+	fact(&y, "Модель", "не выбрана");
+	fact(&y, "Связь", wifi.connected ? "Wi-Fi есть" : "нет сети");
+	y += 12;
+	note(&y, "Макет: сам Spark сюда ещё не переехал.\n"
+	    "Без сервера останутся показания,\nкамера и сохранённые записи.");
+	end(y);
+}
+
+static void
+draw_screen(void)
+{
+	static const char *const times[] = { "1 мин", "5 мин", "15 мин",
+	    "Нет" };
+	int y = begin(TITLE("Экран"));
+
+	if (s.no_brightness) {
+		note(&y, "Это ядро не управляет яркостью.");
+	} else {
+		slider(&y, "Яркость", &settings.brightness, 10);
+		choice(&y, "Гасить без касаний", times, 4, &settings.sleep);
+		note(&y, "Первое касание только будит экран.");
+	}
+	end(y);
+}
+
+static void
+draw_device(void)
+{
+	char text[64];
+	int y = begin(TITLE("Устройство"));
+
+	device_version(text, sizeof(text));
+	fact(&y, "Система", text);
+	device_uptime(text, sizeof(text));
+	fact(&y, "Работает", text);
+	if (s.battery > 0) {
+		(void)snprintf(text, sizeof(text), "%d,%02d В",
+		    s.battery / 100, s.battery % 100);
+		fact(&y, "Батарея", text);
+	}
+	fact(&y, "Адрес", wifi.address[0] != '\0' ? wifi.address : "нет");
+	y += 18;
+	button(106, y, 268, s.restart_at != NEVER ? "Перезапускаю…" :
+	    "Перезагрузить", RESTART, 0);
+	y += 70;
+	panel_text(SMALL, 240 - panel_text_width(SMALL,
+	    "Удерживай кнопку") / 2, y, 300, "Удерживай кнопку", MUTED);
+	y += 30;
+	end(y);
+}
+
+static void
+draw(void)
+{
+	static void (*const pages[])(void) = { draw_menu, draw_wifi,
+	    draw_password, draw_join, draw_voice, draw_senses, draw_rules,
+	    draw_memory, draw_mind, draw_screen, draw_device };
+
+	s.zone_count = 0;
+	pages[s.page]();
+}
+
+static void
+enter(enum page page, uint64_t now)
+{
+	s.page = page;
+	s.scroll = s.speed = 0;
+	s.pressed = -1;
+	s.glide_at = NEVER;
+	s.drawing = 1;
+	if (page == MENU || page == WIFI)
+		wifi_status();
+	if (page == WIFI)
+		wifi_scan(now);
+	if (page == DEVICE)
+		s.battery = device_battery();
+	s.redraw_at = page == WIFI || page == DEVICE ? now + 5000 : NEVER;
+}
+
+static void
+forget_password(void)
+{
+	explicit_memset(s.password, 0, sizeof(s.password));
+	s.reveal = s.shift = s.symbols = 0;
+}
+
+int
+settings_open(uint64_t now)
+{
+	if (panel_open() == -1)
+		return -1;
+	s.leave = 0;
+	enter(MENU, now);
+	return 0;
+}
+
+void
+settings_close(struct eqml_ui *ui)
+{
+	forget_password();
+	wifi_forget_request();
+	s.redraw_at = s.glide_at = s.restart_at = NEVER;
+	panel_close(ui);
+}
+
+static void
+back(uint64_t now)
+{
+	switch (s.page) {
+	case MENU:
+		s.leave = 1;
+		break;
+	case PASSWORD:
+		forget_password();
+		enter(WIFI, now);
+		break;
+	case JOIN:
+		/* An attempt ends in the background. */
+		wifi_forget_request();
+		enter(WIFI, now);
+		break;
+	default:
+		enter(MENU, now);
+		break;
+	}
+}
+
+static void
+type(int c)
+{
+	const size_t length = strlen(s.password);
+
+	if (length < WIFI_PASSWORD) {
+		s.password[length] = (char)c;
+		s.password[length + 1] = '\0';
+	}
+	s.shift = 0;
+}
+
+static void
+act(const struct zone *z, uint64_t now)
+{
+	size_t length;
+
+	switch (z->action) {
+	case BACK:
+		back(now);
+		break;
+	case OPEN:
+		enter((enum page)z->value, now);
+		break;
+	case AGAIN:
+		wifi_status();
+		wifi_scan(now);
+		break;
+	case NETWORK:
+		if (wifi.join == WIFI_JOINING)
+			break;
+		s.network = s.down_network;
+		s.remembered = 0;
+		forget_password();
+		if (s.network.security == WIFI_OPEN) {
+			wifi_join(&s.network, "", now);
+			enter(JOIN, now);
+		} else {
+			enter(PASSWORD, now);
+		}
+		break;
+	case KEY:
+		type(z->value);
+		break;
+	case SPACE:
+		type(' ');
+		break;
+	case SHIFT:
+		s.shift = !s.shift;
+		break;
+	case SYMBOLS:
+		s.symbols = !s.symbols;
+		break;
+	case ERASE:
+		length = strlen(s.password);
+		if (length != 0)
+			s.password[length - 1] = '\0';
+		break;
+	case REVEAL:
+		s.reveal = !s.reveal;
+		break;
+	case ENTER:
+		wifi_join(&s.network, s.password, now);
+		forget_password();
+		enter(JOIN, now);
+		break;
+	case REMEMBER:
+		if (wifi.join == WIFI_REFUSED) {
+			wifi_forget_request();
+			enter(s.network.security == WIFI_OPEN ? WIFI : PASSWORD,
+			    now);
+		} else {
+			s.remembered = wifi_remember() == 0 ? 1 : -1;
+		}
+		break;
+	case TOGGLE:
+		*z->target = !*z->target;
+		save();
+		break;
+	case CHOOSE:
+		*z->target = z->value;
+		save();
+		break;
+	case SLIDE:
+		if (z->target == &settings.volume)
+			(void)device_volume(settings.volume);
+		save();
+		break;
+	case NONE:
+	case RESTART:
+	case NOTHING:
+		break;
+	}
+}
+
+static void
+slide(const struct zone *z, int x)
+{
+	int value = (x - z->x) * 100 / z->width;
+
+	value = value < z->value ? z->value : value > 100 ? 100 : value;
+	if (value == *z->target)
+		return;
+	*z->target = value;
+	if (z->target == &settings.brightness)
+		(void)device_brightness(value);
+}
+
+static void
+scroll_to(int to)
+{
+	const int most = s.height - (END - HEAD);
+
+	if (to > most)
+		to = most;
+	if (to < 0)
+		to = 0;
+	if (to == s.scroll)
+		s.speed = 0;
+	s.scroll = to;
+}
+
+static int
+has_list(void)
+{
+	return s.page != PASSWORD && s.page != JOIN;
+}
+
+int
+settings_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
+{
+	struct zone z = { .action = NONE };
+
+	switch (phase) {
+	case EQML_DOWN:
+		s.pressed = -1;
+		/* The zone on top is the last one. The list is below the head. */
+		for (size_t i = s.zone_count; i-- > 0;) {
+			const struct zone *t = &s.zones[i];
+
+			if (x >= t->x && x < t->x + t->width && y >= t->y &&
+			    y < t->y + t->height &&
+			    (y >= HEAD) == (t->action != BACK || t->y >= HEAD)) {
+				s.pressed = (int)i;
+				break;
+			}
+		}
+		/* A touch stops the list, and does nothing else then. */
+		s.moved = s.speed != 0;
+		s.speed = 0;
+		s.glide_at = NEVER;
+		s.down_y = s.last_y = y;
+		s.moved_at = now;
+		if (s.pressed != -1 && !s.moved) {
+			s.down = z = s.zones[s.pressed];
+			if (z.action == NETWORK)
+				s.down_network = wifi.networks[z.value];
+			if (z.action == SLIDE)
+				slide(&z, x);
+			if (z.action == RESTART)
+				s.restart_at = now + 1500;
+		}
+		s.drawing = 1;
+		break;
+	case EQML_MOVE:
+		if (s.pressed != -1 && !s.moved && s.down.action == SLIDE) {
+			slide(&s.down, x);
+			s.drawing = 1;
+			break;
+		}
+		if (!s.moved && abs(y - s.down_y) < 10)
+			break;
+		if (!s.moved)
+			s.restart_at = NEVER;
+		s.moved = 1;
+		if (!has_list())
+			break;
+		if (now > s.moved_at)
+			s.speed = (s.last_y - y) * 256 /
+			    (int)(now - s.moved_at);
+		scroll_to(s.scroll + s.last_y - y);
+		s.last_y = y;
+		s.moved_at = now;
+		s.drawing = 1;
+		break;
+	case EQML_UP:
+	case EQML_CANCEL:
+		s.restart_at = NEVER;
+		if (s.pressed != -1 && !s.moved)
+			z = s.down;
+		s.pressed = -1;
+		s.drawing = 1;
+		if (phase == EQML_UP && !s.moved)
+			act(&z, now);
+		/* A quick movement continues for a moment. */
+		if (s.moved && now < s.moved_at + 80 && abs(s.speed) > 32)
+			s.glide_at = now + 16;
+		else
+			s.speed = 0;
+		break;
+	}
+	return s.leave;
+}
+
+int
+settings_wait(uint64_t now)
+{
+	const uint64_t due[] = { s.glide_at, s.redraw_at, s.restart_at };
+	int timeout = wifi_wait(now);
+
+	if (s.drawing)
+		return 0;
+	for (size_t i = 0; i < COUNT(due); i++) {
+		if (due[i] == NEVER)
+			continue;
+		if (due[i] <= now)
+			return 0;
+		if (timeout < 0 || due[i] - now < (uint64_t)timeout)
+			timeout = (int)(due[i] - now);
+	}
+	return timeout;
+}
+
+int
+settings_work(struct eqml_ui *ui, uint64_t now)
+{
+	if (now >= s.glide_at) {
+		scroll_to(s.scroll + s.speed / 16);
+		s.speed = s.speed * 15 / 16;
+		s.glide_at = abs(s.speed) > 16 ? now + 16 : NEVER;
+		if (s.glide_at == NEVER)
+			s.speed = 0;
+		s.drawing = 1;
+	}
+	if (now >= s.restart_at) {
+		s.restart_at = NEVER;
+		device_restart();
+	}
+	if (now >= s.redraw_at) {
+		wifi_status();
+		s.redraw_at = now + 5000;
+		s.drawing = 1;
+	}
+	if (wifi_work(now))
+		s.drawing = 1;
+	if (!s.drawing)
+		return 0;
+	s.drawing = 0;
+	draw();
+	return panel_show(ui) == -1 ? -1 : 1;
+}

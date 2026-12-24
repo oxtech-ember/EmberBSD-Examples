@@ -1,0 +1,293 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+
+#include <sys/mman.h>
+
+#include <string.h>
+
+#include "mosaico-spark.h"
+#include "mosaico-spark-kit.h"
+#include "panel.h"
+
+#define SIZE 480
+#define STRIP 40
+#define STRIPS (SIZE / STRIP)
+#define ICON 28
+
+static uint16_t *pixels;
+static struct eqml_bitmap strips[STRIPS];
+static unsigned int dirty;	/* a bit for each strip */
+static int clip_top, clip_bottom = SIZE;
+
+static const size_t nodes[STRIPS] = {
+	eqml_spark_node_strip0, eqml_spark_node_strip1, eqml_spark_node_strip2,
+	eqml_spark_node_strip3, eqml_spark_node_strip4, eqml_spark_node_strip5,
+	eqml_spark_node_strip6, eqml_spark_node_strip7, eqml_spark_node_strip8,
+	eqml_spark_node_strip9, eqml_spark_node_strip10,
+	eqml_spark_node_strip11
+};
+
+static const struct {
+	size_t node;
+	const struct glyph *glyphs;
+	size_t count;
+	int height;
+} fonts[] = {
+	{ eqml_kit_node_fontSmall, font_small,
+	    sizeof(font_small) / sizeof(font_small[0]), FONT_SMALL_HEIGHT },
+	{ eqml_kit_node_fontBold, font_bold,
+	    sizeof(font_bold) / sizeof(font_bold[0]), FONT_BOLD_HEIGHT },
+	{ eqml_kit_node_fontTitle, font_title,
+	    sizeof(font_title) / sizeof(font_title[0]), FONT_TITLE_HEIGHT }
+};
+
+int
+panel_open(void)
+{
+	size_t i;
+
+	if (pixels != NULL)
+		return 0;
+	pixels = mmap(NULL, SIZE * SIZE * sizeof(*pixels),
+	    PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (pixels == MAP_FAILED) {
+		pixels = NULL;
+		return -1;
+	}
+	for (i = 0; i < STRIPS; i++)
+		strips[i] = (struct eqml_bitmap){ .width = SIZE,
+		    .height = STRIP, .pixels = pixels + i * STRIP * SIZE,
+		    .pixel_count = STRIP * SIZE };
+	panel_clip(0, SIZE);
+	return 0;
+}
+
+void
+panel_close(struct eqml_ui *ui)
+{
+	size_t i;
+
+	if (pixels == NULL)
+		return;
+	for (i = 0; i < STRIPS; i++)
+		(void)eqml_ui_set_bitmap(ui, nodes[i], NULL);
+	(void)munmap(pixels, SIZE * SIZE * sizeof(*pixels));
+	pixels = NULL;
+	dirty = 0;
+}
+
+void
+panel_clip(int top, int bottom)
+{
+	clip_top = top;
+	clip_bottom = bottom;
+}
+
+static uint16_t
+blend(uint16_t below, uint16_t color, unsigned int alpha)
+{
+	/* The mask has 64 levels, like the green part of a pixel. */
+	const uint32_t spread = 0x07e0f81f;
+	uint32_t b = (below | (uint32_t)below << 16) & spread;
+	const uint32_t c = (color | (uint32_t)color << 16) & spread;
+
+	b = (b + (((c - b) * (alpha >> 1)) >> 5)) & spread;
+	return (uint16_t)(b | b >> 16);
+}
+
+/* Clip a block of rows. Return zero if none is visible. */
+static int
+rows(int *y, int *height, int *skip)
+{
+	int end = *y + *height;
+
+	*skip = *y < clip_top ? clip_top - *y : 0;
+	*y += *skip;
+	if (end > clip_bottom)
+		end = clip_bottom;
+	*height = end - *y;
+	if (pixels == NULL || *height <= 0)
+		return 0;
+	for (int i = *y / STRIP; i <= (end - 1) / STRIP; i++)
+		dirty |= 1U << i;
+	return 1;
+}
+
+void
+panel_fill(int x, int y, int width, int height, uint16_t color)
+{
+	int skip;
+
+	if (x < 0) {
+		width += x;
+		x = 0;
+	}
+	if (width > SIZE - x)
+		width = SIZE - x;
+	if (width <= 0 || !rows(&y, &height, &skip))
+		return;
+	for (; height > 0; height--, y++)
+		for (int i = 0; i < width; i++)
+			pixels[y * SIZE + x + i] = color;
+}
+
+/* How much of a pixel is in a corner, from 0 to 63: 4 x 4 samples. */
+static unsigned int
+corner(int x, int y, int radius)
+{
+	unsigned int count = 0;
+
+	for (int j = 0; j < 4; j++) {
+		for (int i = 0; i < 4; i++) {
+			const int dx = 8 * (radius - x) - 2 * i - 1;
+			const int dy = 8 * (radius - y) - 2 * j - 1;
+
+			count += dx * dx + dy * dy <= 64 * radius * radius;
+		}
+	}
+	return count * 63 / 16;
+}
+
+void
+panel_round(int x, int y, int width, int height, int radius, uint16_t color)
+{
+	int top = y, all = height, skip;
+
+	panel_fill(x, y + radius, width, height - 2 * radius, color);
+	panel_fill(x + radius, y, width - 2 * radius, radius, color);
+	panel_fill(x + radius, y + height - radius, width - 2 * radius, radius,
+	    color);
+	if (!rows(&top, &all, &skip))
+		return;
+	for (int j = 0; j < radius; j++) {
+		for (int i = 0; i < radius; i++) {
+			const unsigned int alpha = corner(i, j, radius);
+			const int ys[2] = { y + j, y + height - 1 - j };
+
+			for (int k = 0; alpha != 0 && k < 2; k++) {
+				uint16_t *row = pixels + ys[k] * SIZE;
+
+				if (ys[k] < clip_top || ys[k] >= clip_bottom)
+					continue;
+				row[x + i] = alpha == 63 ? color :
+				    blend(row[x + i], color, alpha);
+				row[x + width - 1 - i] = alpha == 63 ? color :
+				    blend(row[x + width - 1 - i], color, alpha);
+			}
+		}
+	}
+}
+
+/* Paint a color through a part of a mask. */
+static void
+stamp(size_t node, int from_x, int from_y, int width, int height, int x, int y,
+    uint16_t color)
+{
+	const struct eqml_bitmap *mask = eqml_kit.program->nodes[node].bitmap;
+	int skip;
+
+	if (x < 0 || x + width > SIZE || !rows(&y, &height, &skip))
+		return;
+	from_y += skip;
+	for (; height > 0; height--, y++, from_y++) {
+		const uint16_t *in = mask->pixels + from_y * mask->width +
+		    from_x;
+		uint16_t *out = pixels + y * SIZE + x;
+
+		for (int i = 0; i < width; i++) {
+			const unsigned int alpha = in[i] >> 5 & 63;
+
+			if (alpha > 60)
+				out[i] = color;
+			else if (alpha > 1)
+				out[i] = blend(out[i], color, alpha);
+		}
+	}
+}
+
+void
+panel_icon(enum icon which, int x, int y, uint16_t color)
+{
+	stamp(eqml_kit_node_icons, (int)which * ICON, 0, ICON, ICON, x, y,
+	    color);
+}
+
+/* Take one character. A wrong sequence gives one unknown character. */
+static uint32_t
+next_code(const char **text)
+{
+	const unsigned char *s = (const unsigned char *)*text;
+	uint32_t code = *s++;
+	int more = code < 0x80 ? 0 : (code & 0xe0) == 0xc0 ? 1 :
+	    (code & 0xf0) == 0xe0 ? 2 : (code & 0xf8) == 0xf0 ? 3 : -1;
+
+	if (more > 0)
+		code &= 0x3fU >> more;
+	for (; more > 0 && (*s & 0xc0) == 0x80; more--)
+		code = code << 6 | (*s++ & 0x3f);
+	*text = (const char *)s;
+	return more == 0 ? code : 0xfffd;
+}
+
+static const struct glyph *
+find_glyph(enum font font, uint32_t code)
+{
+	size_t low = 0, high = fonts[font].count;
+
+	while (low < high) {
+		const size_t middle = (low + high) / 2;
+		const struct glyph *g = &fonts[font].glyphs[middle];
+
+		if (g->code == code)
+			return g;
+		if (g->code < code)
+			low = middle + 1;
+		else
+			high = middle;
+	}
+	return code == '?' ? &fonts[font].glyphs[0] : find_glyph(font, '?');
+}
+
+int
+panel_text_width(enum font font, const char *text)
+{
+	int width = 0;
+
+	while (*text != '\0')
+		width += find_glyph(font, next_code(&text))->advance;
+	return width;
+}
+
+int
+panel_text(enum font font, int x, int y, int limit, const char *text,
+    uint16_t color)
+{
+	const int cut = panel_text_width(font, text) > limit;
+	const struct glyph *dots = find_glyph(font, 0x2026);
+	const int end = x + limit - (cut ? dots->advance : 0);
+
+	while (*text != '\0') {
+		const struct glyph *g = find_glyph(font, next_code(&text));
+
+		if (cut && x + g->advance > end) {
+			stamp(fonts[font].node, dots->x, dots->y, dots->width,
+			    fonts[font].height, x + dots->left, y, color);
+			return x + dots->advance;
+		}
+		stamp(fonts[font].node, g->x, g->y, g->width,
+		    fonts[font].height, x + g->left, y, color);
+		x += g->advance;
+	}
+	return x;
+}
+
+int
+panel_show(struct eqml_ui *ui)
+{
+	for (size_t i = 0; i < STRIPS; i++)
+		if ((dirty & 1U << i) != 0 &&
+		    eqml_ui_set_bitmap(ui, nodes[i], &strips[i]) == -1)
+			return -1;
+	dirty = 0;
+	return 0;
+}

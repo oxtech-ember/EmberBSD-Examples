@@ -27,12 +27,18 @@ Rectangle {
     signal eraseUp()
     signal later()
     signal poke()
+    signal settings()
 
     // The ring is Spark: it listens, looks and works, always at one place.
     Item { id: stage; x: 0; y: 0; width: 480; height: 480
         Image { x: 28; y: 22; @mark@ }
-        Image { x: 426; y: 24; @wifi@ }
-        Image { x: @c:demo:386@; y: 21; @demo@ }
+        Image { id: wifiOff; x: 388; y: 24; @wifi-off@ }
+        Image { id: wifiOn; x: 388; y: 24; @wifi@; visible: false }
+        Image { x: 430; y: 23; @gear@ }
+        Image { x: @c:demo:342@; y: 21; @demo@ }
+        Item { x: 372; y: 0; width: 108; height: 74
+            MouseArea { anchors.fill: parent; onClicked: app.settings() }
+        }
         Item { id: ring; x: 142; y: 54; width: 196; height: 196
             Image { id: ring0; x: 0; y: 0; @ring0@ }
             Image { id: ring1; visible: false; x: 0; y: 0; @ring1@ }
@@ -124,6 +130,7 @@ Rectangle {
             Image { id: sayDone; visible: false; x: @c:say-done:240@; y: 276; @say-done@ }
             Image { id: sayOff; visible: false; x: @c:say-off:240@; y: 276; @say-off@ }
             Image { id: sayPhoto; visible: false; x: @c:say-photo:240@; y: 276; @say-photo@ }
+            Image { id: sayDeaf; visible: false; x: @c:say-deaf:240@; y: 276; @say-deaf@ }
         }
         Image { id: savedNote; visible: false; x: @c:saved:240@; y: 346; @saved@ }
         Item { x: 106; y: 390; width: 268; height: 70
@@ -325,7 +332,7 @@ Rectangle {
         Image { x: 28; y: 138; @proof@ }
         Rectangle { x: 28; y: 232; width: 424; height: 1; color: "#34423f" }
         Image { x: 28; y: 252; @rule@ }
-        Item { x: 75; y: 332; width: 330; height: 66
+        Item { id: eraseItem; x: 75; y: 332; width: 330; height: 66
             Image { @erase@ }
             MouseArea { anchors.fill: parent; onPressed: app.eraseDown(); onReleased: app.eraseUp() }
         }
@@ -370,5 +377,21 @@ Rectangle {
             Image { @close@ }
             MouseArea { anchors.fill: parent; onClicked: app.closePage() }
         }
+    }
+
+    // The settings: panel.c puts its own pixels into these strips.
+    Item { id: panelPage; x: 0; y: 0; width: 480; height: 480; visible: false
+        Image { id: strip0; x: 0; y: 0; @strip@ }
+        Image { id: strip1; x: 0; y: 40; @strip@ }
+        Image { id: strip2; x: 0; y: 80; @strip@ }
+        Image { id: strip3; x: 0; y: 120; @strip@ }
+        Image { id: strip4; x: 0; y: 160; @strip@ }
+        Image { id: strip5; x: 0; y: 200; @strip@ }
+        Image { id: strip6; x: 0; y: 240; @strip@ }
+        Image { id: strip7; x: 0; y: 280; @strip@ }
+        Image { id: strip8; x: 0; y: 320; @strip@ }
+        Image { id: strip9; x: 0; y: 360; @strip@ }
+        Image { id: strip10; x: 0; y: 400; @strip@ }
+        Image { id: strip11; x: 0; y: 440; @strip@ }
     }
 }

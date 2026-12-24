@@ -70,7 +70,7 @@ def text(name, value, face, size, color=CREAM, bg=BG, gap=1.22, align="left"):
 
 
 # Icons on a 24 x 24 grid, as strokes.
-def icon(c, kind, x, y, size, color, width=1.9):
+def icon(c, kind, x, y, size, color, width=1.9, extra=False):
     c.save()
     c.translate(x, y)
     c.scale(size / 24, size / 24)
@@ -135,6 +135,66 @@ def icon(c, kind, x, y, size, color, width=1.9):
             c.arc(12, 18.5, r + 2, math.radians(222), math.radians(318))
             c.stroke()
         circle(12, 17.6, 1.7, True)
+        if extra:
+            poly((4, 4), (20, 20))
+    elif kind == "back":
+        poly((14.5, 5.5), (8, 12), (14.5, 18.5))
+    elif kind == "next":
+        poly((9.5, 6), (15.5, 12), (9.5, 18))
+    elif kind == "lock":
+        box(5.5, 10.5, 13, 9.5, 2.2)
+        c.arc(12, 10.5, 4, math.pi, 0)
+        c.stroke()
+    elif kind in ("eye", "eye-off"):
+        c.move_to(2.8, 12)
+        c.curve_to(7, 5, 17, 5, 21.2, 12)
+        c.curve_to(17, 19, 7, 19, 2.8, 12)
+        c.stroke()
+        circle(12, 12, 2.9)
+        if kind == "eye-off":
+            poly((4.5, 4), (19.5, 20))
+    elif kind == "gear":
+        circle(12, 12, 3.1)
+        points = []
+        for k in range(8):
+            for d, q in ((-13, 6.9), (-8, 9.3), (8, 9.3), (13, 6.9)):
+                a = math.radians(45 * k + d)
+                points.append((12 + q * math.cos(a), 12 + q * math.sin(a)))
+        poly(*points, close=True)
+    elif kind == "shield":
+        c.move_to(12, 3)
+        c.line_to(19, 5.8)
+        c.curve_to(19.5, 13, 17, 18, 12, 21)
+        c.curve_to(7, 18, 4.5, 13, 5, 5.8)
+        c.close_path()
+        c.stroke()
+        poly((8.8, 12), (11.2, 14.4), (15.4, 9.4))
+    elif kind == "sun":
+        circle(12, 12, 4)
+        for k in range(8):
+            a = math.pi * k / 4
+            poly((12 + 7 * math.cos(a), 12 + 7 * math.sin(a)), (12 + 9.4 * math.cos(a), 12 + 9.4 * math.sin(a)))
+    elif kind == "speaker":
+        poly((4, 9.5), (7.5, 9.5), (12, 5.5), (12, 18.5), (7.5, 14.5), (4, 14.5), close=True)
+        for q in (3.6, 7):
+            c.arc(12.5, 12, q, -0.8, 0.8)
+            c.stroke()
+    elif kind == "battery":
+        box(2.5, 7.5, 16.5, 9, 2.2)
+        poly((21.5, 10.8), (21.5, 13.2))
+        poly((6, 11), (6, 13))
+        poly((9.5, 11), (9.5, 13))
+        poly((13, 11), (13, 13))
+    elif kind == "mind":
+        circle(12, 12, 8.6)
+        poly((9.2, 9.5), (9.2, 13.5))
+        poly((14.8, 9.5), (14.8, 13.5))
+    elif kind == "erase":
+        poly((8.5, 6), (21, 6), (21, 18), (8.5, 18), (3, 12), close=True)
+        poly((11.8, 9.4), (17, 14.6))
+        poly((17, 9.4), (11.8, 14.6))
+    elif kind == "shift":
+        poly((12, 4.5), (4.5, 12.5), (8.5, 12.5), (8.5, 19), (15.5, 19), (15.5, 12.5), (19.5, 12.5), close=True)
     c.restore()
 
 
@@ -322,9 +382,9 @@ def step(name, title, source):
     save(name, image)
 
 
-def small(name, kind, size, color, bg=BG):
+def small(name, kind, size, color, bg=BG, extra=False):
     canvas = Canvas(size, size, bg)
-    icon(canvas.c, kind, 0, 0, size, color)
+    icon(canvas.c, kind, 0, 0, size, color, extra=extra)
     save(name, canvas.image())
 
 
@@ -370,6 +430,9 @@ text("mark", "Spark", "mark", 34)
 pill("demo", "макет", None, MUTED)
 pill("mic-on", "Микрофон", "mic", MINT)
 small("wifi", "wifi", 26, CREAM)
+small("wifi-off", "wifi", 26, MUTED, extra=True)
+small("gear", "gear", 28, CREAM)
+save("strip", Image.new("RGB", (480, 40), rgb(BG)))
 tab("tab-camera", "camera", "left", True)
 tab("tab-none", "plus", "right", False, True)
 tab("tab-obd", "car", "right", True)
@@ -385,7 +448,8 @@ for name, value in {
         "say-need": "Верю на слово, но хочу\nпощупать. Подключи OBD-II.",
         "say-done": "Записал. В следующий раз\nугадаю быстрее.",
         "say-off": "Отпустил. Справа\nснова пусто.",
-        "say-photo": "Запомнил кадр.\nСпроси меня о нём."}.items():
+        "say-photo": "Запомнил кадр.\nСпроси меня о нём.",
+        "say-deaf": "Ты это выключил.\nВключается в настройках."}.items():
     text(name, value, "serif", 29, align="center")
 button("talk", 268, 70, "Говорить", "mic")
 button("stop", 268, 70, "Это всё", "check", PANEL, CREAM)
@@ -470,6 +534,57 @@ row("row-obd", "car", "OBD-II", "Машина: коды, обороты, дат�
 row("row-meter", "meter", "Мультиметр", "Напряжение, ток, прозвонка")
 row("row-uart", "chip", "UART и I²C", "Платы: журналы, адреса, датчики")
 button("unplug", 268, 54, "Отключить модуль", None, PANEL, CREAM, 19)
+
+
+# The settings draw their own text: names of networks are not known here. The
+# fonts and icons are masks in a second scene, Kit.qml.
+KIT = HERE / "kit"
+KIT.mkdir(exist_ok=True)
+ASCII = "".join(map(chr, range(0x20, 0x7f)))
+RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»—–·…№°•"
+source = (HERE / "settings.c").read_text()
+titles = "".join(re.findall(r'TITLE\("([^"]*)"\)', source))
+header = ["/* Written by make-art.py. */", "struct glyph { uint16_t code, x, y; uint8_t width; int8_t left; uint8_t advance; };"]
+
+
+def mask(name, image):
+    image.convert("RGB").save(KIT / f"{name}.png")
+
+
+for name, face, size, chars in (("small", "sans", 18, ASCII + RUSSIAN), ("bold", "bold", 21, ASCII + RUSSIAN),
+                                ("title", "serif", 30, titles)):
+    f = font(face, size)
+    ascent, descent = f.getmetrics()
+    top = min(f.getbbox(ch)[1] for ch in chars if ch != " ")
+    height = max(f.getbbox(ch)[3] for ch in chars) - top
+    glyphs, x, y = [], 0, 0
+    for ch in sorted(set(chars)):
+        box = f.getbbox(ch)
+        width = max(box[2] - box[0], 1)
+        if x + width > 512:
+            x, y = 0, y + height
+        glyphs.append((ch, x, y, width, box[0], round(f.getlength(ch))))
+        x += width
+    atlas = Image.new("L", (512, y + height), 0)
+    draw = ImageDraw.Draw(atlas)
+    for ch, x, y, width, left, advance in glyphs:
+        cell = Image.new("L", (width, height), 0)
+        ImageDraw.Draw(cell).text((-left, -top), ch, font=f, fill=255)
+        atlas.paste(cell, (x, y))
+    mask(f"font-{name}", atlas)
+    header.append(f"static const struct glyph font_{name}[] = {{")
+    header += [f"\t{{ {ord(ch)}, {x}, {y}, {w}, {l}, {a} }}," for ch, x, y, w, l, a in glyphs]
+    header += ["};", f"#define FONT_{name.upper()}_HEIGHT {height}"]
+ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "book", "shield", "sun", "speaker",
+         "battery", "mind", "erase", "shift", "check", "close")
+sheet = Image.new("L", (28 * len(ICONS), 28), 0)
+for index, kind in enumerate(ICONS):
+    canvas = Canvas(28, 28, "#000000")
+    icon(canvas.c, kind, 0, 0, 28, "#ffffff")
+    sheet.paste(canvas.image().convert("L"), (28 * index, 0))
+mask("icons", sheet)
+header.append("enum icon { " + ", ".join("ICON_" + k.upper().replace("-", "_") for k in ICONS) + " };")
+(HERE / "kit-data.h").write_text("\n".join(header) + "\n")
 
 
 def fill(match):

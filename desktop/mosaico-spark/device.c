@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+
+#include <sys/types.h>
+#include <sys/ioctl.h>
+#include <sys/time.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+
+#include <dev/wscons/wsconsio.h>
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "device.h"
+
+/* Run a program of the system and take the start of its output. */
+static int
+run(char *const argv[], char *output, size_t size)
+{
+	int pipes[2], status, got = 0;
+	ssize_t count;
+	pid_t pid;
+
+	if (pipe2(pipes, O_CLOEXEC) == -1)
+		return -1;
+	pid = vfork();
+	if (pid == 0) {
+		(void)dup2(pipes[1], STDOUT_FILENO);
+		(void)execv(argv[0], argv);
+		_exit(127);
+	}
+	(void)close(pipes[1]);
+	while (pid != -1 && (size_t)got < size - 1 &&
+	    (count = read(pipes[0], output + got, size - 1 - (size_t)got)) > 0)
+		got += (int)count;
+	(void)close(pipes[0]);
+	output[got] = '\0';
+	if (pid == -1 || waitpid(pid, &status, 0) == -1)
+		return -1;
+	return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+}
+
+int
+device_brightness(int percent)
+{
+	struct wsdisplay_param p = { .param = WSDISPLAYIO_PARAM_BRIGHTNESS };
+	const int fd = open("/dev/ttyE0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
+	int error = -1;
+
+	if (fd == -1)
+		return -1;
+	if (ioctl(fd, WSDISPLAYIO_GETPARAM, &p) != -1) {
+		p.curval = p.min + (p.max - p.min) * percent / 100;
+		error = ioctl(fd, WSDISPLAYIO_SETPARAM, &p);
+	}
+	(void)close(fd);
+	return error;
+}
+
+int
+device_volume(int percent)
+{
+	char program[] = "/usr/bin/mixerctl", option[] = "-w", value[32];
+	char output[64];
+	char *const argv[] = { program, option, value, NULL };
+
+	(void)snprintf(value, sizeof(value), "outputs.master=%d",
+	    percent * 255 / 100);
+	return run(argv, output, sizeof(output));
+}
+
+int
+device_battery(void)
+{
+	char program[] = "/usr/sbin/envstat", option[] = "-d";
+	char name[] = "bq27220g0", output[512];
+	char *const argv[] = { program, option, name, NULL };
+	const char *line;
+
+	if (run(argv, output, sizeof(output)) == -1 ||
+	    (line = strstr(output, "battery voltage:")) == NULL)
+		return -1;
+	return (int)(strtod(line + 16, NULL) * 100 + 0.5);
+}
+
+void
+device_version(char *text, size_t size)
+{
+	struct utsname u;
+
+	if (uname(&u) == -1)
+		text[0] = '\0';
+	else
+		(void)snprintf(text, size, "EmberBSD %s", u.release);
+}
+
+void
+device_uptime(char *text, size_t size)
+{
+	struct timespec t;
+	long minutes;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &t) == -1)
+		t.tv_sec = 0;
+	minutes = (long)(t.tv_sec / 60);
+	if (minutes < 60)
+		(void)snprintf(text, size, "%ld мин", minutes);
+	else
+		(void)snprintf(text, size, "%ld ч %ld мин", minutes / 60,
+		    minutes % 60);
+}
+
+void
+device_restart(void)
+{
+	char program[] = "/sbin/reboot", output[16];
+	char *const argv[] = { program, NULL };
+
+	(void)run(argv, output, sizeof(output));
+}

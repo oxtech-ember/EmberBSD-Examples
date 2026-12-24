@@ -2,42 +2,51 @@
 /* Copyright (c) 2026 EmberBSD contributors. */
 
 /*
- * The mock-up of Spark. The pages, the camera and the touches are real. The
- * modules, the voice, the vehicle data and the answers come from this file.
+ * The mock-up of Spark. The pages, the camera, the touches, Wi-Fi and the
+ * settings of the device are real. The modules, the voice, the vehicle data and
+ * the answers come from this file.
  */
+
+#include <sys/types.h>
+#include <sys/resource.h>
 
 #include <string.h>
 
 #include "camera.h"
+#include "device.h"
 #include "mosaico-spark.h"
+#include "settings.h"
 #include "spark.h"
+#include "wifi.h"
 
 #define N(name) eqml_spark_node_##name
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define SLOT_X 420		/* the right module in its slot */
 #define NEVER UINT64_MAX
 
-enum page { HOME, LISTEN, THINK, FINDING, LIVE, LOOK, SWAP, PROOF, PICK };
+enum page { HOME, LISTEN, THINK, FINDING, LIVE, LOOK, SWAP, PROOF, PICK,
+	SETTINGS };
 enum module { NONE, OBD, METER, UART };
 enum eyes { OPEN, HALF, SHUT, HAPPY };
-enum speech { HELLO, SAY_OBD, SAY_METER, SAY_UART, NEED, DONE, SAY_OFF, PHOTO };
+enum speech { HELLO, SAY_OBD, SAY_METER, SAY_UART, NEED, DONE, SAY_OFF, PHOTO,
+	DEAF };
 enum event { TALK, STOP_TALK, CANCEL, LOOK_AT, SLOT, PICK_OBD, PICK_METER,
 	PICK_UART, UNPLUG, CLOSE, SHOW_LIVE, SHOW_COIL, SHOT, RETAKE, USE,
-	SWAPPED, ERASE_DOWN, ERASE_UP, LATER, POKE };
+	SWAPPED, ERASE_DOWN, ERASE_UP, LATER, POKE, CONFIGURE };
 
 /* In the order of enum event. */
 static const char *const signals[] = { "talk", "stopTalk", "cancel", "look",
 	"slot", "pickObd", "pickMeter", "pickUart", "unplug", "closePage",
 	"showLive", "showCoil", "shot", "retake", "use", "swapped", "eraseDown",
-	"eraseUp", "later", "poke" };
+	"eraseUp", "later", "poke", "settings" };
 static const size_t pages[] = { N(homePage), N(listenPage), N(thinkPage),
 	N(findingPage), N(livePage), N(lookPage), N(swapPage), N(proofPage),
-	N(pickPage) };
+	N(pickPage), N(panelPage) };
 static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
 static const size_t speeches[] = { N(sayHello), N(sayObd), N(sayMeter),
-	N(sayUart), N(sayNeed), N(sayDone), N(sayOff), N(sayPhoto) };
+	N(sayUart), N(sayNeed), N(sayDone), N(sayOff), N(sayPhoto), N(sayDeaf) };
 static const size_t tabs[] = { N(tabNone), N(tabObd), N(tabMeter), N(tabUart) };
 static const size_t words[] = { N(word0), N(word1), N(word2) };
 static const size_t steps[2][3] = { { N(step0), N(step1), N(step2) },
@@ -65,7 +74,8 @@ static struct {
 	unsigned int ring, blink, step, again, coil;
 	uint32_t noise;
 	uint64_t now;
-	uint64_t ring_at, blink_at, step_at, live_at, slot_at, erase_at;
+	uint64_t ring_at, blink_at, step_at, live_at, slot_at, erase_at, wifi_at, touched_at;
+	int asleep, waking;
 } spark;
 
 /* The UI functions fail only without memory or for a wrong node. The program
@@ -121,7 +131,7 @@ static void
 say(enum speech what)
 {
 	one_of(speeches, COUNT(speeches), what);
-	visible(N(savedNote), what == DONE);
+	visible(N(savedNote), what == DONE && settings.learn);
 	move(N(speech), EQML_AXIS_Y, 16, 0, EQML_LINEAR);
 	move(N(speech), EQML_AXIS_Y, 0, 340, EQML_OUT_CUBIC);
 }
@@ -137,6 +147,7 @@ go(enum page page)
 	spark.step_at = spark.live_at = spark.erase_at = NEVER;
 	one_of(pages, COUNT(pages), page);
 	visible(N(stage), with_ring);
+	visible(N(eraseItem), settings.erase_rule != 2);
 	visible(N(slots), with_ring);
 	visible(N(wave), page == LISTEN);
 	visible(N(face), page != LISTEN);
@@ -320,10 +331,18 @@ finish(void)
 static void
 handle(enum event event)
 {
+	uint32_t hold;
+
 	switch (event) {
 	case TALK:
-		if (spark.page == HOME)
+		if (spark.page != HOME)
+			break;
+		if (settings.microphone) {
 			listen();
+		} else {
+			say(DEAF);
+			set_eyes(SHUT, 1200);
+		}
 		break;
 	case STOP_TALK:
 		heard();
@@ -333,8 +352,14 @@ handle(enum event event)
 		say(HELLO);
 		break;
 	case LOOK_AT:
-		if (spark.page == HOME)
+		if (spark.page != HOME)
+			break;
+		if (settings.camera) {
 			look(0);
+		} else {
+			say(DEAF);
+			set_eyes(SHUT, 1200);
+		}
 		break;
 	case SLOT:
 		if (spark.page != HOME)
@@ -363,7 +388,11 @@ handle(enum event event)
 		live_step();
 		break;
 	case SHOW_COIL:
-		look(1);
+		/* Without its eyes Spark goes directly to the test. */
+		if (settings.camera)
+			look(1);
+		else
+			go(SWAP);
 		break;
 	case SHOT:
 		if (camera_state() == CAMERA_FAILED) {
@@ -386,8 +415,10 @@ handle(enum event event)
 		think(1);
 		break;
 	case ERASE_DOWN:
-		move(N(eraseLine), EQML_AXIS_X, 0, 1300, EQML_LINEAR);
-		spark.erase_at = spark.now + 1300;
+		/* With the rule "self" a short touch is enough. */
+		hold = settings.erase_rule == 0 ? 60 : 1300;
+		move(N(eraseLine), EQML_AXIS_X, 0, hold, EQML_LINEAR);
+		spark.erase_at = spark.now + hold;
 		break;
 	case ERASE_UP:
 		if (spark.erase_at != NEVER)
@@ -397,6 +428,13 @@ handle(enum event event)
 		break;
 	case LATER:
 		finish();
+		break;
+	case CONFIGURE:
+		if (spark.page != HOME)
+			break;
+		if (settings_open(spark.now) == -1)
+			break;
+		go(SETTINGS);
 		break;
 	case POKE:
 		if (spark.page == HOME)
@@ -439,7 +477,9 @@ ring_step(void)
 {
 	spark.ring = (spark.ring + 1) % COUNT(rings);
 	one_of(rings, COUNT(rings), spark.ring);
-	spark.ring_at = spark.now + (spark.page == THINK ? 60 :
+	/* Nobody sees the motion while the screen is dark. */
+	spark.ring_at = spark.asleep ? spark.now + 2000 :
+	    spark.now + (spark.page == THINK ? 60 :
 	    spark.page == LISTEN ? 100 : 180);
 }
 
@@ -456,6 +496,59 @@ on_signal(void *cookie, const char *name)
 			spark.queue[spark.queued++] = (enum event)i;
 }
 
+static void
+show_wifi(void)
+{
+	wifi_status();
+	visible(N(wifiOn), wifi.connected);
+	visible(N(wifiOff), !wifi.connected);
+	spark.wifi_at = spark.now + 10000;
+}
+
+/* Turn the light of the panel off after a time without a touch. */
+static void
+sleep_step(void)
+{
+	const uint64_t limit = settings_sleep_ms();
+
+	if (spark.asleep || limit == 0 || spark.now < spark.touched_at + limit)
+		return;
+	if (spark.page == LISTEN || spark.page == THINK || spark.page == LOOK) {
+		spark.touched_at = spark.now;
+		return;
+	}
+	spark.asleep = device_brightness(0) == 0;
+	spark.touched_at = spark.now;
+}
+
+/* The runner gives each touch here first. Return 1 to keep it. */
+int
+program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
+{
+	spark.now = spark.touched_at = now;
+	if (spark.asleep) {
+		spark.asleep = 0;
+		spark.waking = 1;
+		(void)device_brightness(settings.brightness);
+	}
+	/* The touch that wakes the screen does nothing else. */
+	if (spark.waking) {
+		if (phase == EQML_UP || phase == EQML_CANCEL)
+			spark.waking = 0;
+		return 1;
+	}
+	if (spark.page != SETTINGS)
+		return 0;
+	if (settings_pointer(phase, x, y, now)) {
+		go(HOME);
+		show_wifi();
+		say(spark.module == NONE ? HELLO : spark.module == OBD ?
+		    SAY_OBD : spark.module == METER ? SAY_METER : SAY_UART);
+		settings_close(spark.ui);
+	}
+	return 1;
+}
+
 int
 program_start(struct eqml_ui *ui)
 {
@@ -463,6 +556,9 @@ program_start(struct eqml_ui *ui)
 	spark.noise = 20261223;
 	spark.ring_at = spark.blink_at = 0;
 	spark.step_at = spark.live_at = spark.slot_at = spark.erase_at = NEVER;
+	/* A password can be in the memory, so write no core file. */
+	(void)setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+	settings_load();
 	eqml_ui_set_signal_handler(ui, on_signal, NULL);
 	return camera_start(ui);
 }
@@ -471,9 +567,15 @@ int
 program_wait(struct pollfd *pfd, uint64_t now)
 {
 	const uint64_t due[] = { spark.ring_at, spark.blink_at, spark.step_at,
-	    spark.live_at, spark.slot_at, spark.erase_at };
+	    spark.live_at, spark.slot_at, spark.erase_at, spark.wifi_at,
+	    spark.asleep || settings_sleep_ms() == 0 ? NEVER :
+	    spark.touched_at + settings_sleep_ms() };
 	int timeout = camera_wait(pfd, now);
+	int other = spark.page == SETTINGS ? settings_wait(now) : wifi_wait(now);
 	size_t i;
+
+	if (timeout < 0 || (other >= 0 && other < timeout))
+		timeout = other;
 
 	if (spark.queued != 0)
 		return 0;
@@ -498,6 +600,22 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	changed = camera_work(ui, pfd, now);
 	if (changed == -1)
 		return -1;
+	if (spark.touched_at == 0)
+		spark.touched_at = now;
+	if (spark.page == SETTINGS) {
+		const int drawn = settings_work(ui, now);
+
+		if (drawn == -1)
+			return -1;
+		changed |= drawn;
+	} else {
+		(void)wifi_work(now);
+		if (now >= spark.wifi_at) {
+			show_wifi();
+			changed = 1;
+		}
+	}
+	sleep_step();
 	changed |= spark.queued != 0;
 	for (i = 0; i < spark.queued; i++)
 		handle(spark.queue[i]);
@@ -539,5 +657,9 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 void
 program_stop(void)
 {
+	wifi_stop();
+	/* The panel keeps its brightness for the next program. */
+	if (spark.asleep)
+		(void)device_brightness(settings.brightness);
 	camera_stop();
 }

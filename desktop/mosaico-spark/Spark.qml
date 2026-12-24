@@ -27,12 +27,18 @@ Rectangle {
     signal eraseUp()
     signal later()
     signal poke()
+    signal settings()
 
     // The ring is Spark: it listens, looks and works, always at one place.
     Item { id: stage; x: 0; y: 0; width: 480; height: 480
         Image { x: 28; y: 22; source: "art/mark.png" }
-        Image { x: 426; y: 24; source: "art/wifi.png" }
-        Image { x: 350; y: 21; source: "art/demo.png" }
+        Image { id: wifiOff; x: 388; y: 24; source: "art/wifi-off.png" }
+        Image { id: wifiOn; x: 388; y: 24; source: "art/wifi.png"; visible: false }
+        Image { x: 430; y: 23; source: "art/gear.png" }
+        Image { x: 306; y: 21; source: "art/demo.png" }
+        Item { x: 372; y: 0; width: 108; height: 74
+            MouseArea { anchors.fill: parent; onClicked: app.settings() }
+        }
         Item { id: ring; x: 142; y: 54; width: 196; height: 196
             Image { id: ring0; x: 0; y: 0; source: "art/ring0.png" }
             Image { id: ring1; visible: false; x: 0; y: 0; source: "art/ring1.png" }
@@ -124,6 +130,7 @@ Rectangle {
             Image { id: sayDone; visible: false; x: 61; y: 276; source: "art/say-done.png" }
             Image { id: sayOff; visible: false; x: 120; y: 276; source: "art/say-off.png" }
             Image { id: sayPhoto; visible: false; x: 108; y: 276; source: "art/say-photo.png" }
+            Image { id: sayDeaf; visible: false; x: 63; y: 276; source: "art/say-deaf.png" }
         }
         Image { id: savedNote; visible: false; x: 114; y: 346; source: "art/saved.png" }
         Item { x: 106; y: 390; width: 268; height: 70
@@ -325,7 +332,7 @@ Rectangle {
         Image { x: 28; y: 138; source: "art/proof.png" }
         Rectangle { x: 28; y: 232; width: 424; height: 1; color: "#34423f" }
         Image { x: 28; y: 252; source: "art/rule.png" }
-        Item { x: 75; y: 332; width: 330; height: 66
+        Item { id: eraseItem; x: 75; y: 332; width: 330; height: 66
             Image { source: "art/erase.png" }
             MouseArea { anchors.fill: parent; onPressed: app.eraseDown(); onReleased: app.eraseUp() }
         }
@@ -370,5 +377,21 @@ Rectangle {
             Image { source: "art/close.png" }
             MouseArea { anchors.fill: parent; onClicked: app.closePage() }
         }
+    }
+
+    // The settings: panel.c puts its own pixels into these strips.
+    Item { id: panelPage; x: 0; y: 0; width: 480; height: 480; visible: false
+        Image { id: strip0; x: 0; y: 0; source: "art/strip.png" }
+        Image { id: strip1; x: 0; y: 40; source: "art/strip.png" }
+        Image { id: strip2; x: 0; y: 80; source: "art/strip.png" }
+        Image { id: strip3; x: 0; y: 120; source: "art/strip.png" }
+        Image { id: strip4; x: 0; y: 160; source: "art/strip.png" }
+        Image { id: strip5; x: 0; y: 200; source: "art/strip.png" }
+        Image { id: strip6; x: 0; y: 240; source: "art/strip.png" }
+        Image { id: strip7; x: 0; y: 280; source: "art/strip.png" }
+        Image { id: strip8; x: 0; y: 320; source: "art/strip.png" }
+        Image { id: strip9; x: 0; y: 360; source: "art/strip.png" }
+        Image { id: strip10; x: 0; y: 400; source: "art/strip.png" }
+        Image { id: strip11; x: 0; y: 440; source: "art/strip.png" }
     }
 }

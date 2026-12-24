@@ -124,6 +124,10 @@ created the UI, and the last one at the end. It adds the descriptor and the
 timeout of `program_wait()` to its own `poll(2)`, and then calls
 `program_work()`.
 
+The header can also define `PROGRAM_POINTER` and declare `program_pointer()`. The
+runner calls it first for each touch. If it returns 1, neither the scene nor the
+log gets the touch. Use this for an input that must not be in a log.
+
 ## Start at boot
 
 An appliance can show its picture before the boot scripts configure the network.
