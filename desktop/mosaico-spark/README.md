@@ -95,6 +95,12 @@ The model hears the recording, reads the device with the tools in
 brightness and the volume. The screen shows each reading. The memory for Spark is
 in use only during the question: about 1.8 MB.
 
+The camera tab on the left does the same for a picture: *Снять кадр* (take),
+*Беру этот* (use), then a spoken or written question. `jpeg.c` writes the frame
+that is on the screen as a 480 × 480 JPEG file. All questions until *Закрыть*
+(close) are about this picture. While a demo module is in the right slot, the
+camera is a part of the scenario and saves nothing.
+
 | File on the board | Source |
 | --- | --- |
 | `/usr/bin/agent-lua` | [static cross build](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/cross-build.md) of Spark |
@@ -103,11 +109,13 @@ in use only during the question: about 1.8 MB.
 | `/etc/spark/roots.pem` | the CA certificates of the model server; for `api.x.ai` GTS Root R1 and R4 |
 | `/etc/spark/key` | the token for the model server, one line, mode 0600 |
 
-**What leaves the device:** the recording, the questions, the readings and the
-last four questions with their answers go to the model server, and only for a question of the
-user. The configuration removes the messages of the radio from the kernel log,
-because they have the names of near networks, and `companion.lua` removes network
-addresses. The recording is in `/var/run/spark`, which only root can read, and exists until the answer or a cancel.
+**What leaves the device:** the recording, the picture, the questions, the
+readings and the last four questions with their answers go to the model server,
+and only for a question of the user. The configuration removes the messages of
+the radio from the kernel log, because they have the names of near networks, and
+`companion.lua` removes network addresses. The recording is in `/var/run/spark`,
+which only root can read, and exists until the answer or a cancel. The picture
+is there, too, until the user closes the page.
 
 **The model server** is in `agent.json`: `baseUrl`, the name of the variable for
 the token (`keyEnv`) and the model (`alias`). The example uses xAI directly. A

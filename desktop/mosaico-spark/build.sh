@@ -23,10 +23,11 @@ for unit in spark settings wifi device talk; do
 	qml_object "$src/$unit.c" "$qml_objs/$unit.o" -D_NETBSD_SOURCE
 done
 qml_object "$src/panel.c" "$qml_objs/panel.o" -O2 -D_NETBSD_SOURCE
+qml_object "$src/jpeg.c" "$qml_objs/jpeg.o" -O2 -I"$src/../mosaico-showcase"
 qml_object "$src/camera.c" "$qml_objs/camera.o" -I"$src/../mosaico-showcase"
 qml_object "$src/../mosaico-showcase/camera-picture.c" \
     "$qml_objs/camera-picture.o" -O2
 qml_link "$qml_objs/app.o" "$qml_objs/spark.o" "$qml_objs/camera.o" \
     "$qml_objs/camera-picture.o" "$qml_objs/settings.o" "$qml_objs/wifi.o" \
     "$qml_objs/device.o" "$qml_objs/panel.o" "$qml_objs/kit.o" \
-    "$qml_objs/talk.o"
+    "$qml_objs/talk.o" "$qml_objs/jpeg.o"

@@ -21,6 +21,7 @@
 
 #include "camera.h"
 #include "camera-picture.h"
+#include "jpeg.h"
 #include "mosaico-spark.h"
 
 #define DEVICE "/dev/video0"
@@ -47,6 +48,7 @@ static struct {
 	enum camera_state state;
 	int fd;
 	int moved; /* the page changed since the last work */
+	const char *photo; /* the file for the next picture, or NULL */
 	uint64_t since, last_frame;
 	struct buffer buffers[BUFFERS];
 	/* The first pixel in each row that is in the ring, and in the picture. */
@@ -162,6 +164,27 @@ round_picture(void)
 	}
 }
 
+/* The file must be complete or not there. */
+static void
+save_photo(const void *frame)
+{
+	const int fd = open(camera.photo, O_WRONLY | O_CREAT | O_EXCL |
+	    O_CLOEXEC, 0600);
+	FILE *f = fd == -1 ? NULL : fdopen(fd, "wb");
+	int error = -1;
+
+	if (f != NULL) {
+		error = jpeg_write(f, frame);
+		if (fclose(f) != 0)
+			error = -1;
+	} else if (fd != -1) {
+		(void)close(fd);
+	}
+	if (error != 0)
+		(void)unlink(camera.photo);
+	camera.photo = NULL;
+}
+
 /* Take all complete frames and draw the newest. */
 static int
 camera_read(uint64_t now)
@@ -196,6 +219,13 @@ camera_read(uint64_t now)
 			camera_picture(camera.buffers[newest.index].data, pixels);
 			round_picture();
 			count = 1;
+			/* The user sees and sends the same picture. */
+			if (camera.state == CAMERA_SHOOTS) {
+				if (camera.photo != NULL)
+					save_photo(camera.buffers[newest.index]
+					    .data);
+				camera.state = CAMERA_HELD;
+			}
 		}
 	}
 	return ioctl(camera.fd, VIDIOC_QBUF, &newest) == -1 ? -1 : count;
@@ -232,6 +262,7 @@ void
 camera_show(int on)
 {
 	camera.state = on ? CAMERA_STARTS : CAMERA_OFF;
+	camera.photo = NULL;
 	camera.moved = 1;
 	(void)eqml_ui_set_visible(camera.ui, eqml_spark_node_cameraPicture, 0);
 	(void)eqml_ui_set_visible(camera.ui, eqml_spark_node_cameraNone, 0);
@@ -239,10 +270,20 @@ camera_show(int on)
 }
 
 void
-camera_hold(int on)
+camera_shoot(const char *path)
 {
-	if (camera.state == CAMERA_LIVE || camera.state == CAMERA_HELD)
-		camera.state = on ? CAMERA_HELD : CAMERA_LIVE;
+	if (camera.state != CAMERA_LIVE)
+		return;
+	camera.photo = path;
+	camera.state = CAMERA_SHOOTS;
+}
+
+void
+camera_release(void)
+{
+	if (camera.state == CAMERA_SHOOTS || camera.state == CAMERA_HELD)
+		camera.state = CAMERA_LIVE;
+	camera.photo = NULL;
 }
 
 enum camera_state

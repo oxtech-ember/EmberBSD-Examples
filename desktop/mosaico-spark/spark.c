@@ -297,8 +297,22 @@ look(int coil)
 }
 
 static void
+ask_real(int photo)
+{
+	if (talk_open(photo, settings.microphone) == -1) {
+		talk_drop_photo();
+		return;
+	}
+	if (panel_from(spark.ui, TALK_TOP) == -1)
+		spark.error = 1;
+	go(ASK);
+	spark.mood = MOOD_CALM;
+}
+
+static void
 take_photo(void)
 {
+	talk_drop_photo();
 	if (spark.coil) {
 		go(SWAP);
 		return;
@@ -351,12 +365,7 @@ handle(enum event event)
 		if (spark.page != HOME)
 			break;
 		if (spark.real && spark.module == NONE) {
-			if (talk_open(settings.microphone, spark.now) == -1)
-				break;
-			if (panel_from(spark.ui, TALK_TOP) == -1)
-				spark.error = 1;
-			go(ASK);
-			spark.mood = MOOD_CALM;
+			ask_real(0);
 			break;
 		}
 		if (settings.microphone) {
@@ -402,6 +411,7 @@ handle(enum event event)
 		unplug();
 		break;
 	case CLOSE:
+		talk_drop_photo();
 		go(spark.page == LIVE || (spark.page == LOOK && spark.coil) ?
 		    FINDING : HOME);
 		break;
@@ -418,20 +428,32 @@ handle(enum event event)
 		break;
 	case SHOT:
 		if (camera_state() == CAMERA_FAILED) {
-			take_photo();
+			/* The scenario continues without a camera. */
+			if (spark.real && spark.module == NONE)
+				go(HOME);
+			else
+				take_photo();
 		} else if (camera_state() == CAMERA_LIVE) {
-			camera_hold(1);
+			/* Only the real Spark needs the file. */
+			camera_shoot(spark.real && spark.module == NONE ?
+			    talk_new_photo() : NULL);
 			visible(N(aimButtons), 0);
 			visible(N(useButtons), 1);
 		}
 		break;
 	case RETAKE:
-		camera_hold(0);
+		camera_release();
+		talk_drop_photo();
 		visible(N(aimButtons), 1);
 		visible(N(useButtons), 0);
 		break;
 	case USE:
-		take_photo();
+		if (camera_state() == CAMERA_SHOOTS)
+			break;
+		if (spark.real && spark.module == NONE && !spark.coil)
+			ask_real(1);
+		else
+			take_photo();
 		break;
 	case SWAPPED:
 		think(1);

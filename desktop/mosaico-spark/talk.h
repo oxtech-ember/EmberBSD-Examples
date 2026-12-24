@@ -21,7 +21,11 @@ int talk_ready(void);
 /* The name of the model and its server, for the user. */
 void talk_model(char *, size_t);
 void talk_server(char *, size_t);
-int talk_open(int microphone, uint64_t now);
+/* The file for a picture of the camera. It exists until the end of the page. */
+const char *talk_new_photo(void);
+void talk_drop_photo(void);
+/* Begin a question, with the picture if photo is not zero. */
+int talk_open(int photo, int microphone);
 void talk_close(struct eqml_ui *);
 /* Return 1 when the user leaves the page. */
 int talk_pointer(enum eqml_phase, int x, int y, uint64_t now);

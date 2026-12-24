@@ -26,6 +26,7 @@
 /* companion.lua keeps the last questions here, too. */
 #define TALK_DIRECTORY "/var/run/spark"
 #define TALK_VOICE TALK_DIRECTORY "/voice.raw"
+#define TALK_PHOTO TALK_DIRECTORY "/photo.jpg"
 #endif
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NEVER UINT64_MAX
@@ -49,11 +50,18 @@ static const char *const questions[] = {
 	"Хорошо ли ловит Wi-Fi?", "Хватает ли тебе памяти?",
 	"Что нового в журнале?", "Сделай экран темнее"
 };
+static const char *const photo_questions[] = {
+	"Что это такое?", "Что здесь не так?",
+	"Прочитай надпись", "Как это работает?"
+};
 
 static struct {
 	enum state state;
 	enum mood mood;
 	int microphone, voice;	/* the sound device and the recording */
+	int photo;		/* the questions are about the picture */
+	int lost;		/* there was no room for it */
+	const char *picked;	/* the written question, or NULL */
 	size_t recorded;
 	int level, noise, blocks, loud;
 	uint64_t spoke_at;
@@ -198,11 +206,13 @@ ask(const char *question, uint64_t now)
 	size_t length;
 	char program[] = TALK_PROGRAM, script[] = TALK_SCRIPT;
 	char config[] = TALK_CONFIG, text[] = "text", format[] = "mulaw";
-	char rate[8], voice[] = TALK_VOICE;
+	char rate[8], voice[] = TALK_VOICE, photo[] = TALK_PHOTO;
+	char *const picture = t.photo ? photo : NULL;
 	char path[] = "PATH=/bin:/sbin:/usr/bin:/usr/sbin", home[] = "HOME=/tmp";
 	char *const argv[] = { program, script, config,
-	    question != NULL ? text : format, question != NULL ? NULL : rate,
-	    voice, NULL };
+	    question != NULL ? text : format,
+	    question != NULL ? picture : rate,
+	    question != NULL ? NULL : voice, picture, NULL };
 	char *const envp[] = { path, home, key, note, NULL };
 	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
 
@@ -261,6 +271,7 @@ listen(int microphone)
 	t.state = ASKING;
 	t.mood = MOOD_CALM;
 	t.recorded = 0;
+	t.picked = NULL;
 	t.level = t.noise = t.blocks = t.loud = 0;
 	t.spoke_at = NEVER;
 	t.drawing = 1;
@@ -275,14 +286,32 @@ listen(int microphone)
 		t.mood = MOOD_LISTENS;
 }
 
-int
-talk_open(int microphone, uint64_t now)
+const char *
+talk_new_photo(void)
 {
-	(void)now;
-	if (panel_open() == -1)
-		return -1;
 	/* Only root can write in /var/run, so the directory is ours. */
 	(void)mkdir(TALK_DIRECTORY, 0700);
+	(void)unlink(TALK_PHOTO);
+	return TALK_PHOTO;
+}
+
+void
+talk_drop_photo(void)
+{
+	(void)unlink(TALK_PHOTO);
+	t.photo = 0;
+}
+
+int
+talk_open(int photo, int microphone)
+{
+	if (panel_open() == -1)
+		return -1;
+	(void)mkdir(TALK_DIRECTORY, 0700);
+	/* If there was no room for the file, ask without the picture. */
+	t.photo = photo && access(TALK_PHOTO, R_OK) == 0;
+	t.lost = photo && !t.photo;
+	t.first = 0;
 	t.leave = t.touched = t.moved = 0;
 	listen(microphone);
 	return 0;
@@ -293,6 +322,7 @@ talk_stop(void)
 {
 	stop_recording();
 	stop_child();
+	talk_drop_photo();
 }
 
 void
@@ -405,6 +435,7 @@ take_event(char *line)
 		{ "limit", "Модель просит подождать. Спроси чуть позже." },
 		{ "network", "Не дозвонился до модели. Проверь сеть." },
 		{ "voice", "Сервер не распознаёт речь. Спроси касанием." },
+		{ "photo", "Не смог прочитать снимок. Сними ещё раз." },
 		{ "speech", "Не расслышал. Повтори, пожалуйста." },
 		{ "model", "Модель ответила непонятно. Спроси ещё раз." }
 	};
@@ -554,7 +585,9 @@ draw_asking(void)
 		int width = t.level * 60 / least;
 
 		width = width < 8 ? 8 : width > 200 ? 200 : width;
-		centered(y - 4, "Слушаю. Можно спросить и касанием:", MUTED);
+		centered(y - 4, t.lost ? "Снимок не сохранился. Спроси о плате:" :
+		    t.photo ? "Слушаю вопрос о снимке. Или касанием:" :
+		    "Слушаю. Можно спросить и касанием:", MUTED);
 		panel_round(240 - width / 2, y + 22, width, 6, 3, ORANGE);
 	} else {
 		centered(y, settings.microphone ? "Спроси касанием:" :
@@ -562,11 +595,13 @@ draw_asking(void)
 	}
 	y = 326;
 	for (int i = 0; i < 2; i++, y += 42) {
-		const int n = (int)((t.first + (unsigned int)i) % COUNT(questions));
+		const char *const *list = t.photo ? photo_questions : questions;
+		const int n = (int)((t.first + (unsigned int)i) % (t.photo ?
+		    COUNT(photo_questions) : COUNT(questions)));
 		const int on = zone(LEFT, y - 2, WIDE, 42, PICK, n);
 
 		panel_round(LEFT, y, WIDE, 38, 14, on ? CARD_ON : CARD);
-		centered(y + 9, questions[n], CREAM);
+		centered(y + 9, list[n], CREAM);
 	}
 	if (t.microphone != -1) {
 		button(LEFT, 268, "Готово", FINISH, 1);
@@ -582,12 +617,16 @@ draw_confirm(void)
 {
 	char text[160], server[64];
 
-	(void)snprintf(text, sizeof(text), "Отправить запись, %d с?",
-	    (int)((t.recorded + RATE / 2) / RATE));
+	if (t.picked != NULL)
+		(void)snprintf(text, sizeof(text), "Отправить снимок?");
+	else
+		(void)snprintf(text, sizeof(text), "Отправить %sзапись, %d с?",
+		    t.photo ? "снимок и " : "",
+		    (int)((t.recorded + RATE / 2) / RATE));
 	panel_text(BOLD, 240 - panel_text_width(BOLD, text) / 2, 296, WIDE, text,
 	    CREAM);
 	talk_server(server, sizeof(server));
-	(void)snprintf(text, sizeof(text), "Её получит %s.", server);
+	(void)snprintf(text, sizeof(text), "Получит %s.", server);
 	centered(334, text, MUTED);
 	centered(334 + LINE, "Модель сможет прочитать показания платы.", MUTED);
 	button(LEFT, 268, "Отправить", SEND, 1);
@@ -607,7 +646,7 @@ draw_working(void)
 		panel_text(SMALL, LEFT + 30, y, WIDE - 30, t.steps[i], CREAM);
 	}
 	panel_text(SMALL, LEFT, y, WIDE, t.question[0] == '\0' ?
-	    "Разбираю слова…" : "Думаю…", ORANGE);
+	    "Разбираю слова…" : t.photo ? "Смотрю на снимок…" : "Думаю…", ORANGE);
 	button(106, 268, "Отмена", LEAVE, 0);
 }
 
@@ -637,11 +676,24 @@ act(const struct zone *z, uint64_t now)
 		end_recording(now);
 		break;
 	case SEND:
-		ask(NULL, now);
+		ask(t.picked, now);
 		break;
 	case PICK:
 		t.first += 2;
-		ask(questions[z->value], now);
+		if (!t.photo) {
+			ask(questions[z->value], now);
+			break;
+		}
+		stop_recording();
+		(void)unlink(TALK_VOICE);
+		t.picked = photo_questions[z->value];
+		if (!settings.ask_outside) {
+			ask(t.picked, now);
+			break;
+		}
+		t.state = CONFIRM;
+		t.mood = MOOD_CALM;
+		t.drawing = 1;
 		break;
 	case AGAIN:
 		stop_child();
