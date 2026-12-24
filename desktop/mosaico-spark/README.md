@@ -100,17 +100,21 @@ in use only during the question: about 1.8 MB.
 | `/usr/bin/agent-lua` | [static cross build](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/cross-build.md) of Spark |
 | `/usr/share/spark/companion.lua` | one file, see [Ask about the device](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/runtime.md#ask-about-the-device) |
 | `/etc/spark/agent.json`, `role.md` | the directory `spark` |
-| `/etc/spark/roots.pem` | the CA certificates for `api.x.ai`, for example GTS Root R1 and R4 |
-| `/etc/spark/key` | the xAI key, one line, mode 0600 |
+| `/etc/spark/roots.pem` | the CA certificates of the model server; for `api.x.ai` GTS Root R1 and R4 |
+| `/etc/spark/key` | the token for the model server, one line, mode 0600 |
 
 **What leaves the device:** the recording, the questions, the readings and the
-last four questions with their answers go to xAI, and only for a question of the
+last four questions with their answers go to the model server, and only for a question of the
 user. The configuration removes the messages of the radio from the kernel log,
 because they have the names of near networks, and `companion.lua` removes network
 addresses. The recording is in `/var/run/spark`, which only root can read, and exists until the answer or a cancel.
 
-**The key** is on the device, thus each person with root access can read it. Use
-a key with a spending limit. A product must use a server that keeps the key.
+**The model server** is in `agent.json`: `baseUrl`, the name of the variable for
+the token (`keyEnv`) and the model (`alias`). The example uses xAI directly. A
+gateway that keeps the key of the provider is better, because each person with
+root access can read a token on the device. Give the device a token of its own
+with a spending limit. For a server with the OpenAI speech API, add
+`"speech": {"api": "openai", "alias": "MODEL"}` after `model`.
 
 **The clock.** TLS needs the date, and the board has no clock with a battery. The
 program asks `netbsd.pool.ntp.org` after each start (SNTP, without

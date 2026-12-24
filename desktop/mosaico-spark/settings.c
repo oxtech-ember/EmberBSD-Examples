@@ -597,17 +597,18 @@ draw_memory(void)
 static void
 draw_mind(void)
 {
-	char text[64];
+	char text[64], server[64];
 	int y = begin(TITLE("Чем думает"));
 
 	talk_model(text, sizeof(text));
-	fact(&y, "Где", "xAI, напрямую");
+	talk_server(server, sizeof(server));
+	fact(&y, "Сервер", server[0] != '\0' ? server : "не задан");
 	fact(&y, "Модель", text[0] != '\0' ? text : "не выбрана");
 	fact(&y, "Ключ", s.ready ? "есть" : "нет");
 	fact(&y, "Связь", wifi.connected ? "Wi-Fi есть" : "нет сети");
 	fact(&y, "Часы", device_clock_set() ? "сверены" : "не сверены");
 	y += 12;
-	note(&y, s.ready ? "Слова и показания платы уходят в xAI\n"
+	note(&y, s.ready ? "Слова и показания платы уходят на сервер\n"
 	    "только с твоим вопросом." :
 	    "Ключ вписывают с компьютера в файл\n/etc/spark/key.");
 	end(y);

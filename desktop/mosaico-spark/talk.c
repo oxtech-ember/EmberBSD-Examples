@@ -114,25 +114,46 @@ talk_ready(void)
 	return ready;
 }
 
-/* The page needs only one value, so do not read all of the JSON. */
-void
-talk_model(char *name, size_t size)
+/* These are the first strings with their names in the file, so do not read all
+ * of the JSON. */
+static void
+config_string(const char *field, char *value, size_t size)
 {
-	char text[4096], *at, *end;
+	char text[4096], name[32], *at, *end;
 	FILE *f = fopen(TALK_CONFIG, "r");
 	size_t length;
 
-	name[0] = '\0';
+	value[0] = '\0';
 	if (f == NULL)
 		return;
 	length = fread(text, 1, sizeof(text) - 1, f);
 	(void)fclose(f);
 	text[length] = '\0';
-	at = strstr(text, "\"alias\"");
-	if (at == NULL || (at = strchr(at + 7, '"')) == NULL ||
-	    (end = strchr(++at, '"')) == NULL)
+	(void)snprintf(name, sizeof(name), "\"%s\"", field);
+	at = strstr(text, name);
+	if (at == NULL || (at = strchr(at + strlen(name), '"')) == NULL ||
+	    (end = strchr(++at, '"')) == NULL || (size_t)(end - at) >= size)
 		return;
-	(void)snprintf(name, size, "%.*s", (int)(end - at), at);
+	memcpy(value, at, (size_t)(end - at));
+	value[end - at] = '\0';
+}
+
+void
+talk_model(char *name, size_t size)
+{
+	config_string("alias", name, size);
+}
+
+void
+talk_server(char *name, size_t size)
+{
+	char url[256], *host;
+
+	config_string("baseUrl", url, sizeof(url));
+	host = strstr(url, "://");
+	host = host == NULL ? url : host + 3;
+	host[strcspn(host, "/:")] = '\0';
+	(void)snprintf(name, size, "%s", host);
 }
 
 static void
@@ -173,7 +194,8 @@ fail(const char *text)
 static void
 ask(const char *question, uint64_t now)
 {
-	char key[600] = "XAI_API_KEY=", note[64];
+	char key[600], note[64];
+	size_t length;
 	char program[] = TALK_PROGRAM, script[] = TALK_SCRIPT;
 	char config[] = TALK_CONFIG, text[] = "text", format[] = "mulaw";
 	char rate[8], voice[] = TALK_VOICE;
@@ -188,10 +210,14 @@ ask(const char *question, uint64_t now)
 	(void)snprintf(rate, sizeof(rate), "%d", RATE);
 	(void)snprintf(note, sizeof(note), "SPARK_ROLE_NOTE=Юмор: %d из 100.",
 	    settings.humor);
-	if (read_key(key + 12, sizeof(key) - 12) == -1 ||
+	config_string("keyEnv", key, 64);
+	length = strlen(key);
+	key[length++] = '=';
+	if (length == 1 || read_key(key + length, sizeof(key) - length) == -1 ||
 	    pipe2(in, O_CLOEXEC) == -1 || pipe2(out, O_CLOEXEC) == -1) {
 		close_fd(&in[0]);
 		close_fd(&in[1]);
+		explicit_memset(key, 0, sizeof(key));
 		fail("Не нашёл ключ модели.");
 		return;
 	}
@@ -378,6 +404,7 @@ take_event(char *line)
 		{ "key", "Ключ не подошёл. Проверь его." },
 		{ "limit", "Модель просит подождать. Спроси чуть позже." },
 		{ "network", "Не дозвонился до модели. Проверь сеть." },
+		{ "voice", "Сервер не распознаёт речь. Спроси касанием." },
 		{ "speech", "Не расслышал. Повтори, пожалуйста." },
 		{ "model", "Модель ответила непонятно. Спроси ещё раз." }
 	};
@@ -553,14 +580,16 @@ draw_asking(void)
 static void
 draw_confirm(void)
 {
-	char text[96];
+	char text[160], server[64];
 
 	(void)snprintf(text, sizeof(text), "Отправить запись, %d с?",
 	    (int)((t.recorded + RATE / 2) / RATE));
 	panel_text(BOLD, 240 - panel_text_width(BOLD, text) / 2, 296, WIDE, text,
 	    CREAM);
-	centered(334, "Её получит модель xAI. Она сможет прочитать", MUTED);
-	centered(334 + LINE, "показания этой платы.", MUTED);
+	talk_server(server, sizeof(server));
+	(void)snprintf(text, sizeof(text), "Её получит %s.", server);
+	centered(334, text, MUTED);
+	centered(334 + LINE, "Модель сможет прочитать показания платы.", MUTED);
 	button(LEFT, 268, "Отправить", SEND, 1);
 	button(306, 146, "Не надо", LEAVE, 0);
 }

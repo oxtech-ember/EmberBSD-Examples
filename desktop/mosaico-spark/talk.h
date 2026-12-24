@@ -18,8 +18,9 @@ enum mood { MOOD_LISTENS, MOOD_THINKS, MOOD_HAPPY, MOOD_SAD, MOOD_CALM };
 
 /* Report whether the program, its configuration and a key are there. */
 int talk_ready(void);
-/* The name of the model, for the settings. */
+/* The name of the model and its server, for the user. */
 void talk_model(char *, size_t);
+void talk_server(char *, size_t);
 int talk_open(int microphone, uint64_t now);
 void talk_close(struct eqml_ui *);
 /* Return 1 when the user leaves the page. */
