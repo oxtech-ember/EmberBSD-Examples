@@ -17,6 +17,7 @@
 #include "device.h"
 #include "mosaico-spark.h"
 #include "panel.h"
+#include "say.h"
 #include "settings.h"
 #include "spark.h"
 #include "talk.h"
@@ -640,6 +641,12 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 		settings_close(spark.ui);
 	}
 	return 1;
+}
+
+int
+program_command(int argc, char **argv)
+{
+	return argc == 3 && strcmp(argv[1], "--say") == 0 ? say_main(argv[2]) : -1;
 }
 
 int

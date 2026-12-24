@@ -18,4 +18,9 @@ void program_stop(void);
 #define PROGRAM_POINTER
 int program_pointer(enum eqml_phase, int32_t x, int32_t y, uint64_t now);
 
+/* Other jobs of this file: a second static program needs more flash memory.
+ * Return -1 if the arguments are for the runner. */
+#define PROGRAM_COMMAND
+int program_command(int argc, char **argv);
+
 #endif

@@ -2,6 +2,7 @@
 /* Copyright (c) 2026 EmberBSD contributors. */
 
 #include <sys/types.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -242,6 +243,8 @@ ask(const char *question, uint64_t now)
 	t.child = vfork();
 	if (t.child == 0) {
 		(void)signal(SIGPIPE, SIG_DFL);
+		/* The screen runs in the background, but not the question. */
+		(void)setpriority(PRIO_PROCESS, 0, 0);
 		(void)dup2(in[0], STDIN_FILENO);
 		(void)dup2(out[1], STDOUT_FILENO);
 		(void)execve(argv[0], argv, envp);

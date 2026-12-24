@@ -71,6 +71,18 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 }
 #endif
 
+#ifndef PROGRAM_COMMAND
+/* A program can define PROGRAM_COMMAND and this function to do a different job
+ * without the screen. It returns the exit status, or -1 to show the scene. */
+static int
+program_command(int argc, char **argv)
+{
+	(void)argc;
+	(void)argv;
+	return -1;
+}
+#endif
+
 #define DISPLAY_WIDTH 480
 #define DISPLAY_HEIGHT 480
 static volatile sig_atomic_t stop;
@@ -184,6 +196,9 @@ main(int argc, char **argv)
 	struct viewport viewport = { .display = &display, .line = line };
 	const char *display_path, *mouse_path;
 
+	result = program_command(argc, argv);
+	if (result != -1)
+		return result;
 	for (; argc > 1 && strncmp(argv[1], "--", 2) == 0; argc--, argv++) {
 		if (strcmp(argv[1], "--trace-frames") == 0) {
 			trace_frames = 1;

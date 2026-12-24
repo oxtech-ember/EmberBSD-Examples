@@ -159,6 +159,39 @@ device_microphone(int rate)
 }
 
 int
+device_speaker(int rate)
+{
+	struct audio_info info;
+	const int fd = open("/dev/audio0", O_WRONLY | O_CLOEXEC);
+
+	if (fd == -1)
+		return -1;
+	AUDIO_INITINFO(&info);
+	info.mode = AUMODE_PLAY_ALL;
+	info.play.sample_rate = (unsigned int)rate;
+	info.play.channels = 1;
+	info.play.precision = 16;
+	info.play.encoding = AUDIO_ENCODING_SLINEAR_LE;
+	if (ioctl(fd, AUDIO_SETINFO, &info) == -1) {
+		(void)close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+int
+device_drain(int fd)
+{
+	return ioctl(fd, AUDIO_DRAIN);
+}
+
+void
+device_silence(int fd)
+{
+	(void)ioctl(fd, AUDIO_FLUSH);
+}
+
+int
 device_clock_set(void)
 {
 	return time(NULL) >= BUILT;

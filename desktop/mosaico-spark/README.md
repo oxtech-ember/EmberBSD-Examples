@@ -103,15 +103,18 @@ camera is a part of the scenario and saves nothing.
 
 **Spoken answers.** If the switch *Отвечать вслух* (answer aloud) is on and
 `agent.json` has a `voice`, the text comes first, and then the speaker says it.
-The sound comes in a stream and goes directly to `audioplay`, thus it needs no
-memory. *Стоп* ends the speech and keeps the text. See
+The sound comes in a stream and goes directly to the player, thus it needs little
+memory. The player is this program with `--say` (`say.c`): it decodes base64,
+because Lua needs 80 % of the processor for that, and it collects 0.9 s of sound
+before the start, so that a slow network makes no gaps. *Стоп* ends the speech and keeps the text. See
 [Say the answer](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/runtime.md#say-the-answer)
 for the fields. `player` for this board:
 
 ```json
-["/usr/bin/audioplay", "-d", "/dev/audio0", "-q", "-f", "-e", "slinear_le", "-P", "16", "-c", "1",
- "-s", "{rate}", "-B", "4096"]
+["/usr/bin/ui", "--say", "{rate}"]
 ```
+
+This player also needs `"encoded": true`. `test-say.py` tests it on the host.
 
 | File on the board | Source |
 | --- | --- |
