@@ -43,7 +43,7 @@
 #define SLIP 24
 
 enum state { ASKING, CONFIRM, WORKING, ANSWERED };
-enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK };
+enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK, QUIET };
 
 static const char *const questions[] = {
 	"Как ты себя чувствуешь?", "Сколько осталось батареи?",
@@ -67,12 +67,13 @@ static struct {
 	uint64_t spoke_at;
 	pid_t child;
 	int input, output;	/* of the child */
-	uint64_t until;
+	uint64_t until, silent_at;	/* the end of the speech */
 	char line[4096];
 	size_t length;
 	char question[512], answer[2048];
 	char steps[4][64];
 	int step_count, failed;
+	int speaking, mute;	/* the answer has a voice, or cannot get one */
 	unsigned int first;	/* of the questions on the page */
 	int scroll, height;
 	struct zone {
@@ -183,6 +184,11 @@ stop_child(void)
 	}
 	t.child = -1;
 	(void)unlink(TALK_VOICE);
+	if (t.speaking) {
+		t.speaking = 0;
+		t.mood = MOOD_CALM;
+		t.drawing = 1;
+	}
 }
 
 static void
@@ -213,7 +219,9 @@ ask(const char *question, uint64_t now)
 	    question != NULL ? text : format,
 	    question != NULL ? picture : rate,
 	    question != NULL ? NULL : voice, picture, NULL };
-	char *const envp[] = { path, home, key, note, NULL };
+	char aloud[] = "SPARK_ALOUD=1";
+	char *const envp[] = { path, home, key, note,
+	    settings.aloud ? aloud : NULL, NULL };
 	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
 
 	stop_recording();
@@ -258,7 +266,7 @@ ask(const char *question, uint64_t now)
 		}
 	}
 	t.length = 0;
-	t.step_count = t.failed = t.scroll = 0;
+	t.step_count = t.failed = t.scroll = t.mute = 0;
 	t.until = now + LIMIT_MS;
 	t.state = WORKING;
 	t.mood = MOOD_THINKS;
@@ -465,6 +473,11 @@ take_event(char *line)
 		(void)snprintf(t.answer, sizeof(t.answer), "%s", line);
 		t.state = ANSWERED;
 		t.mood = MOOD_HAPPY;
+	} else if (strcmp(kind, "speak") == 0) {
+		t.speaking = 1;
+		t.mood = MOOD_SPEAKS;
+	} else if (strcmp(kind, "mute") == 0) {
+		t.mute = 1;
 	} else if (strcmp(kind, "failed") == 0) {
 		for (size_t i = 0; i < COUNT(failures); i++)
 			if (strcmp(line, failures[i].reason) == 0) {
@@ -476,7 +489,7 @@ take_event(char *line)
 }
 
 static void
-hear_child(void)
+hear_child(uint64_t now)
 {
 	ssize_t length;
 
@@ -506,8 +519,11 @@ hear_child(void)
 	/* The end of the program. */
 	if (t.state == WORKING)
 		fail("Мысль оборвалась. Спроси ещё раз.");
-	else
+	else {
+		if (t.speaking)
+			t.silent_at = now;
 		stop_child();
+	}
 }
 
 /* Draw text in lines of whole words. Return the y after the last one. */
@@ -655,8 +671,10 @@ draw_answer(void)
 {
 	const int room = BUTTONS - 8 - ANSWER_TOP;
 
-	if (t.question[0] != '\0')
-		(void)panel_text(SMALL, LEFT, 284, WIDE, t.question, MUTED);
+	if (t.mute || t.question[0] != '\0')
+		(void)panel_text(SMALL, LEFT, 284, WIDE, t.mute ?
+		    "Голос сейчас недоступен, читай глазами:" : t.question,
+		    MUTED);
 	panel_clip(ANSWER_TOP, BUTTONS - 8);
 	t.height = paragraph(ANSWER_TOP - t.scroll, t.answer, CREAM, 100) +
 	    t.scroll - ANSWER_TOP;
@@ -664,7 +682,11 @@ draw_answer(void)
 		panel_round(468, ANSWER_TOP + (room - 30) * t.scroll /
 		    (t.height - room), 4, 30, 2, CARD_ON);
 	panel_clip(TALK_TOP, 480);
-	button(LEFT, 268, t.failed ? "Повторить" : "Ещё вопрос", AGAIN, 1);
+	if (t.speaking)
+		button(LEFT, 268, "Стоп", QUIET, 1);
+	else
+		button(LEFT, 268, t.failed ? "Повторить" : "Ещё вопрос", AGAIN,
+		    1);
 	button(306, 146, "Закрыть", LEAVE, 0);
 }
 
@@ -699,6 +721,10 @@ act(const struct zone *z, uint64_t now)
 		stop_child();
 		listen(settings.microphone);
 		break;
+	case QUIET:
+		t.silent_at = now;
+		stop_child();
+		break;
 	case LEAVE:
 		t.leave = 1;
 		break;
@@ -724,6 +750,9 @@ talk_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
 			    y < z->y + z->height)
 				t.down = *z;
 		}
+		/* The speech can end just before a touch of its button. */
+		if (t.down.action == AGAIN && now < t.silent_at + 700)
+			t.down.action = NONE;
 		t.drawing = 1;
 	} else if (!t.touched) {
 		/* The panel first reports the way to the new touch. */
@@ -773,7 +802,7 @@ talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		if (pfd->fd == t.microphone)
 			record(now);
 		else if (pfd->fd == t.output)
-			hear_child();
+			hear_child(now);
 	}
 	if (t.state == WORKING && now >= t.until)
 		fail("Думаю слишком долго. Спроси ещё раз.");

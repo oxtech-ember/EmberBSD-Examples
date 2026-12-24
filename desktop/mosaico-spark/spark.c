@@ -570,8 +570,8 @@ show_mood(void)
 	if (mood == spark.mood)
 		return;
 	spark.mood = mood;
-	visible(N(wave), mood == MOOD_LISTENS);
-	visible(N(face), mood != MOOD_LISTENS);
+	visible(N(wave), mood == MOOD_LISTENS || mood == MOOD_SPEAKS);
+	visible(N(face), mood != MOOD_LISTENS && mood != MOOD_SPEAKS);
 	gaze(0, mood == MOOD_THINKS ? -6 : 0);
 	set_eyes(mood == MOOD_HAPPY ? HAPPY : mood == MOOD_SAD ? HALF : OPEN,
 	    mood == MOOD_HAPPY || mood == MOOD_SAD ? 2500 : 1200);
@@ -597,6 +597,7 @@ sleep_step(void)
 		return;
 	if (spark.page == LISTEN || spark.page == THINK || spark.page == LOOK ||
 	    (spark.page == ASK && (spark.mood == MOOD_LISTENS ||
+	    spark.mood == MOOD_SPEAKS ||
 	    spark.mood == MOOD_THINKS))) {
 		spark.touched_at = spark.now;
 		return;

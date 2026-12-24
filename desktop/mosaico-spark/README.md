@@ -51,7 +51,7 @@ Touch the gear on the main page.
 | --- | --- | --- |
 | Wi-Fi | scan, password, connection, address | |
 | Глаза и уши (eyes and ears) | the switches stop the camera and the microphone; the question before a recording leaves the device | |
-| Голос и характер (voice and character) | volume, humor in the answers | spoken answers |
+| Голос и характер (voice and character) | spoken answers, volume, humor | |
 | Разрешения (permissions) | the rule to erase codes changes the last step of the scenario | the other two rules |
 | Память (memory) | | all values |
 | Чем думает (mind) | model, key, network, clock | |
@@ -101,6 +101,18 @@ that is on the screen as a 480 × 480 JPEG file. All questions until *Закры
 (close) are about this picture. While a demo module is in the right slot, the
 camera is a part of the scenario and saves nothing.
 
+**Spoken answers.** If the switch *Отвечать вслух* (answer aloud) is on and
+`agent.json` has a `voice`, the text comes first, and then the speaker says it.
+The sound comes in a stream and goes directly to `audioplay`, thus it needs no
+memory. *Стоп* ends the speech and keeps the text. See
+[Say the answer](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/runtime.md#say-the-answer)
+for the fields. `player` for this board:
+
+```json
+["/usr/bin/audioplay", "-d", "/dev/audio0", "-q", "-f", "-e", "slinear_le", "-P", "16", "-c", "1",
+ "-s", "{rate}", "-B", "4096"]
+```
+
 | File on the board | Source |
 | --- | --- |
 | `/usr/bin/agent-lua` | [static cross build](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/cross-build.md) of Spark |
@@ -111,11 +123,12 @@ camera is a part of the scenario and saves nothing.
 
 **What leaves the device:** the recording, the picture, the questions, the
 readings and the last four questions with their answers go to the model server,
-and only for a question of the user. The configuration removes the messages of
-the radio from the kernel log, because they have the names of near networks, and
-`companion.lua` removes network addresses. The recording is in `/var/run/spark`,
-which only root can read, and exists until the answer or a cancel. The picture
-is there, too, until the user closes the page.
+and only for a question of the user. For a spoken answer its text goes there one
+more time. The configuration removes the messages of the radio from the kernel
+log, because they have the names of near networks, and `companion.lua` removes
+network addresses. The recording is in `/var/run/spark`, which only root can
+read, and exists until the answer or a cancel. The picture is there, too, until
+the user closes the page.
 
 **The model server** is in `agent.json`: `baseUrl`, the name of the variable for
 the token (`keyEnv`) and the model (`alias`). The example uses xAI directly. A
