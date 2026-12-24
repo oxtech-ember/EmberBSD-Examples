@@ -1,0 +1,707 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "device.h"
+#include "panel.h"
+#include "settings.h"
+#include "talk.h"
+
+#ifndef TALK_PROGRAM
+#define TALK_PROGRAM "/usr/bin/agent-lua"
+#define TALK_SCRIPT "/usr/share/spark/companion.lua"
+#define TALK_CONFIG "/etc/spark/agent.json"
+#define TALK_KEY "/etc/spark/key"
+/* companion.lua keeps the last questions here, too. */
+#define TALK_DIRECTORY "/var/run/spark"
+#define TALK_VOICE TALK_DIRECTORY "/voice.raw"
+#endif
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define NEVER UINT64_MAX
+#define LEFT 28
+#define WIDE 424
+#define LINE 26
+#define ANSWER_TOP 314
+#define BUTTONS 414
+#define RATE 16000		/* bytes of mu-law sound per second */
+#define LONGEST (10 * RATE)
+#define SHORTEST (RATE / 2)
+#define BLOCK 1024		/* 64 ms */
+#define LIMIT_MS 90000		/* for one answer */
+#define SLIP 24
+
+enum state { ASKING, CONFIRM, WORKING, ANSWERED };
+enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK };
+
+static const char *const questions[] = {
+	"Как ты себя чувствуешь?", "Сколько осталось батареи?",
+	"Хорошо ли ловит Wi-Fi?", "Хватает ли тебе памяти?",
+	"Что нового в журнале?", "Сделай экран темнее"
+};
+
+static struct {
+	enum state state;
+	enum mood mood;
+	int microphone, voice;	/* the sound device and the recording */
+	size_t recorded;
+	int level, noise, blocks, loud;
+	uint64_t spoke_at;
+	pid_t child;
+	int input, output;	/* of the child */
+	uint64_t until;
+	char line[4096];
+	size_t length;
+	char question[512], answer[2048];
+	char steps[4][64];
+	int step_count, failed;
+	unsigned int first;	/* of the questions on the page */
+	int scroll, height;
+	struct zone {
+		int x, y, width, height;
+		enum action action;
+		int value;
+	} zones[6], down;
+	size_t zone_count;
+	int touched, moved, down_y, last_y;
+	int drawing, leave;
+} t = { .microphone = -1, .voice = -1, .child = -1, .input = -1,
+    .output = -1, .mood = MOOD_CALM };
+
+static void
+close_fd(int *fd)
+{
+	if (*fd != -1)
+		(void)close(*fd);
+	*fd = -1;
+}
+
+/* The key is one line. Keep it only for the start of the child. */
+static int
+read_key(char *key, size_t size)
+{
+	const int fd = open(TALK_KEY, O_RDONLY | O_CLOEXEC);
+	ssize_t length = -1;
+
+	if (fd != -1) {
+		length = read(fd, key, size - 1);
+		(void)close(fd);
+	}
+	key[length > 0 ? length : 0] = '\0';
+	key[strcspn(key, "\r\n \t")] = '\0';
+	return key[0] == '\0' ? -1 : 0;
+}
+
+int
+talk_ready(void)
+{
+	char key[512];
+	const int ready = access(TALK_PROGRAM, X_OK) == 0 &&
+	    access(TALK_SCRIPT, R_OK) == 0 && access(TALK_CONFIG, R_OK) == 0 &&
+	    read_key(key, sizeof(key)) == 0;
+
+	explicit_memset(key, 0, sizeof(key));
+	return ready;
+}
+
+/* The page needs only one value, so do not read all of the JSON. */
+void
+talk_model(char *name, size_t size)
+{
+	char text[4096], *at, *end;
+	FILE *f = fopen(TALK_CONFIG, "r");
+	size_t length;
+
+	name[0] = '\0';
+	if (f == NULL)
+		return;
+	length = fread(text, 1, sizeof(text) - 1, f);
+	(void)fclose(f);
+	text[length] = '\0';
+	at = strstr(text, "\"alias\"");
+	if (at == NULL || (at = strchr(at + 7, '"')) == NULL ||
+	    (end = strchr(++at, '"')) == NULL)
+		return;
+	(void)snprintf(name, size, "%.*s", (int)(end - at), at);
+}
+
+static void
+stop_recording(void)
+{
+	close_fd(&t.microphone);
+	close_fd(&t.voice);
+}
+
+static void
+stop_child(void)
+{
+	close_fd(&t.input);
+	close_fd(&t.output);
+	if (t.child != -1) {
+		(void)kill(t.child, SIGTERM);
+		while (waitpid(t.child, NULL, 0) == -1 && errno == EINTR)
+			;
+	}
+	t.child = -1;
+	(void)unlink(TALK_VOICE);
+}
+
+static void
+fail(const char *text)
+{
+	stop_recording();
+	stop_child();
+	(void)snprintf(t.answer, sizeof(t.answer), "%s", text);
+	t.failed = 1;
+	t.state = ANSWERED;
+	t.mood = MOOD_SAD;
+	t.scroll = 0;
+	t.drawing = 1;
+}
+
+/* Start Spark with the recording, or with a written question. */
+static void
+ask(const char *question, uint64_t now)
+{
+	char key[600] = "XAI_API_KEY=", note[64];
+	char program[] = TALK_PROGRAM, script[] = TALK_SCRIPT;
+	char config[] = TALK_CONFIG, text[] = "text", format[] = "mulaw";
+	char rate[8], voice[] = TALK_VOICE;
+	char path[] = "PATH=/bin:/sbin:/usr/bin:/usr/sbin", home[] = "HOME=/tmp";
+	char *const argv[] = { program, script, config,
+	    question != NULL ? text : format, question != NULL ? NULL : rate,
+	    voice, NULL };
+	char *const envp[] = { path, home, key, note, NULL };
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+
+	stop_recording();
+	(void)snprintf(rate, sizeof(rate), "%d", RATE);
+	(void)snprintf(note, sizeof(note), "SPARK_ROLE_NOTE=Юмор: %d из 100.",
+	    settings.humor);
+	if (read_key(key + 12, sizeof(key) - 12) == -1 ||
+	    pipe2(in, O_CLOEXEC) == -1 || pipe2(out, O_CLOEXEC) == -1) {
+		close_fd(&in[0]);
+		close_fd(&in[1]);
+		fail("Не нашёл ключ модели.");
+		return;
+	}
+	t.child = vfork();
+	if (t.child == 0) {
+		(void)signal(SIGPIPE, SIG_DFL);
+		(void)dup2(in[0], STDIN_FILENO);
+		(void)dup2(out[1], STDOUT_FILENO);
+		(void)execve(argv[0], argv, envp);
+		_exit(127);
+	}
+	explicit_memset(key, 0, sizeof(key));
+	(void)close(in[0]);
+	(void)close(out[1]);
+	t.input = in[1];
+	t.output = out[0];
+	if (t.child == -1) {
+		fail("Не хватило памяти, чтобы подумать.");
+		return;
+	}
+	(void)fcntl(t.output, F_SETFL, O_NONBLOCK);
+	t.question[0] = t.answer[0] = '\0';
+	if (question != NULL) {
+		(void)snprintf(t.question, sizeof(t.question), "%s", question);
+		if (dprintf(t.input, "%s\n", question) < 0) {
+			fail("Не смог запустить Spark.");
+			return;
+		}
+	}
+	t.length = 0;
+	t.step_count = t.failed = t.scroll = 0;
+	t.until = now + LIMIT_MS;
+	t.state = WORKING;
+	t.mood = MOOD_THINKS;
+	t.drawing = 1;
+}
+
+static void
+listen(int microphone)
+{
+	t.state = ASKING;
+	t.mood = MOOD_CALM;
+	t.recorded = 0;
+	t.level = t.noise = t.blocks = t.loud = 0;
+	t.spoke_at = NEVER;
+	t.drawing = 1;
+	if (!microphone)
+		return;
+	(void)unlink(TALK_VOICE);
+	t.voice = open(TALK_VOICE, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	t.microphone = t.voice == -1 ? -1 : device_microphone(RATE);
+	if (t.microphone == -1)
+		stop_recording();
+	else
+		t.mood = MOOD_LISTENS;
+}
+
+int
+talk_open(int microphone, uint64_t now)
+{
+	(void)now;
+	if (panel_open() == -1)
+		return -1;
+	/* Only root can write in /var/run, so the directory is ours. */
+	(void)mkdir(TALK_DIRECTORY, 0700);
+	t.leave = t.touched = t.moved = 0;
+	listen(microphone);
+	return 0;
+}
+
+void
+talk_stop(void)
+{
+	stop_recording();
+	stop_child();
+}
+
+void
+talk_close(struct eqml_ui *ui)
+{
+	talk_stop();
+	explicit_memset(t.question, 0, sizeof(t.question));
+	explicit_memset(t.answer, 0, sizeof(t.answer));
+	panel_close(ui);
+}
+
+enum mood
+talk_mood(void)
+{
+	return t.mood;
+}
+
+/* The mean loudness of a block of mu-law sound. */
+static int
+loudness(const uint8_t *data, size_t length)
+{
+	long sum = 0;
+
+	for (size_t i = 0; i < length; i++) {
+		const int u = ~data[i] & 0x7f;
+
+		sum += (((u & 15) << 3 | 0x84) << (u >> 4)) - 0x84;
+	}
+	return (int)(sum / (long)length);
+}
+
+static void
+end_recording(uint64_t now)
+{
+	stop_recording();
+	if (t.recorded < SHORTEST) {
+		(void)unlink(TALK_VOICE);
+		t.mood = MOOD_CALM;
+		t.drawing = 1;
+	} else if (settings.ask_outside) {
+		t.state = CONFIRM;
+		t.mood = MOOD_CALM;
+		t.drawing = 1;
+	} else {
+		ask(NULL, now);
+	}
+}
+
+static void
+record(uint64_t now)
+{
+	uint8_t data[BLOCK];
+	ssize_t length;
+
+	while ((length = read(t.microphone, data, sizeof(data))) > 0) {
+		const int loud = loudness(data, (size_t)length);
+
+		if (write(t.voice, data, (size_t)length) != length) {
+			fail("Не хватило места для записи.");
+			return;
+		}
+		t.recorded += (size_t)length;
+		/* The first blocks have the click of the start. */
+		if (++t.blocks < 4)
+			continue;
+		if (t.blocks == 4 || loud < t.noise)
+			t.noise = loud;
+		else
+			t.noise += (loud - t.noise) / 128 + 1;
+		t.level = loud;
+		if (loud > 3 * t.noise + 100) {
+			if (++t.loud > 3)
+				t.spoke_at = now;
+		}
+		t.drawing = 1;
+		if (t.recorded >= LONGEST)
+			break;
+	}
+	if (length == -1 && errno != EAGAIN && errno != EINTR) {
+		stop_recording();
+		t.mood = MOOD_CALM;
+		t.drawing = 1;
+	} else if (t.recorded >= LONGEST ||
+	    (t.spoke_at != NEVER && now >= t.spoke_at + 1600)) {
+		end_recording(now);
+	}
+}
+
+static char *
+next_field(char **line)
+{
+	char *field = *line, *tab = strchr(field, '\t');
+
+	if (tab == NULL) {
+		*line = field + strlen(field);
+	} else {
+		*tab = '\0';
+		*line = tab + 1;
+	}
+	return field;
+}
+
+static void
+take_event(char *line)
+{
+	static const struct {
+		const char *reason, *text;
+	} failures[] = {
+		{ "key", "Ключ не подошёл. Проверь его." },
+		{ "limit", "Модель просит подождать. Спроси чуть позже." },
+		{ "network", "Не дозвонился до модели. Проверь сеть." },
+		{ "speech", "Не расслышал. Повтори, пожалуйста." },
+		{ "model", "Модель ответила непонятно. Спроси ещё раз." }
+	};
+	const char *kind = next_field(&line);
+
+	t.drawing = 1;
+	if (strcmp(kind, "heard") == 0) {
+		(void)snprintf(t.question, sizeof(t.question), "%s", line);
+	} else if (strcmp(kind, "read") == 0) {
+		const size_t last = COUNT(t.steps) - 1;
+
+		(void)next_field(&line);
+		if ((size_t)t.step_count > last) {
+			memmove(t.steps[0], t.steps[1], last * sizeof(t.steps[0]));
+			t.step_count = (int)last;
+		}
+		(void)snprintf(t.steps[t.step_count++], sizeof(t.steps[0]), "%s",
+		    line);
+	} else if (strcmp(kind, "set") == 0) {
+		const char *name = next_field(&line);
+		const int ok = settings_change(name, atoi(line)) == 0;
+
+		/* After an error the end of the output comes next. */
+		if (write(t.input, ok ? "ok\n" : "no\n", 3) != 3)
+			close_fd(&t.input);
+	} else if (strcmp(kind, "answer") == 0) {
+		(void)snprintf(t.answer, sizeof(t.answer), "%s", line);
+		t.state = ANSWERED;
+		t.mood = MOOD_HAPPY;
+	} else if (strcmp(kind, "failed") == 0) {
+		for (size_t i = 0; i < COUNT(failures); i++)
+			if (strcmp(line, failures[i].reason) == 0) {
+				fail(failures[i].text);
+				return;
+			}
+		fail("Spark настроен неверно.");
+	}
+}
+
+static void
+hear_child(void)
+{
+	ssize_t length;
+
+	for (;;) {
+		char *line = t.line, *end;
+
+		length = read(t.output, t.line + t.length,
+		    sizeof(t.line) - 1 - t.length);
+		if (length <= 0)
+			break;
+		t.length += (size_t)length;
+		t.line[t.length] = '\0';
+		while ((end = strchr(line, '\n')) != NULL) {
+			*end = '\0';
+			take_event(line);
+			if (t.child == -1)
+				return;
+			line = end + 1;
+		}
+		t.length = strlen(line);
+		memmove(t.line, line, t.length + 1);
+		if (t.length == sizeof(t.line) - 1)
+			t.length = 0;
+	}
+	if (length == -1 && (errno == EAGAIN || errno == EINTR))
+		return;
+	/* The end of the program. */
+	if (t.state == WORKING)
+		fail("Мысль оборвалась. Спроси ещё раз.");
+	else
+		stop_child();
+}
+
+/* Draw text in lines of whole words. Return the y after the last one. */
+static int
+paragraph(int y, const char *text, uint16_t color, int lines)
+{
+	while (*text != '\0' && lines-- > 0) {
+		char line[256];
+		size_t length = 0, fits = 0;
+
+		for (;;) {
+			const size_t word = strcspn(text + length, " ");
+
+			if (length + word >= sizeof(line))
+				break;
+			memcpy(line, text, length + word);
+			line[length + word] = '\0';
+			if (panel_text_width(SMALL, line) > WIDE)
+				break;
+			fits = length += word;
+			if (text[length] == '\0')
+				break;
+			length++;
+		}
+		/* A word that is longer than a line gets dots. */
+		if (fits == 0)
+			fits = strcspn(text, " ");
+		(void)snprintf(line, sizeof(line), "%.*s", (int)fits, text);
+		panel_text(SMALL, LEFT, y, WIDE, lines == 0 &&
+		    text[fits] != '\0' ? "…" : line, color);
+		y += LINE;
+		text += fits;
+		while (*text == ' ')
+			text++;
+	}
+	return y;
+}
+
+static int
+zone(int x, int y, int width, int height, enum action action, int value)
+{
+	if (t.zone_count == COUNT(t.zones))
+		return 0;
+	t.zones[t.zone_count++] = (struct zone){ x, y, width, height, action,
+	    value };
+	return t.touched && !t.moved && t.down.action == action &&
+	    t.down.value == value;
+}
+
+static void
+button(int x, int width, const char *label, enum action action, int strong)
+{
+	const int on = zone(x, BUTTONS, width, 66, action, 0);
+
+	panel_round(x, BUTTONS, width, 56, 18, strong ? (on ? CREAM : ORANGE) :
+	    on ? CARD_ON : CARD);
+	panel_text(BOLD, x + (width - panel_text_width(BOLD, label)) / 2,
+	    BUTTONS + 15, width, label, strong ? INK : CREAM);
+}
+
+static void
+centered(int y, const char *text, uint16_t color)
+{
+	panel_text(SMALL, 240 - panel_text_width(SMALL, text) / 2, y, WIDE,
+	    text, color);
+}
+
+static void
+draw_asking(void)
+{
+	int y = 290;
+
+	if (t.microphone != -1) {
+		const int least = 3 * t.noise + 100;
+		int width = t.level * 60 / least;
+
+		width = width < 8 ? 8 : width > 200 ? 200 : width;
+		centered(y - 4, "Слушаю. Можно спросить и касанием:", MUTED);
+		panel_round(240 - width / 2, y + 22, width, 6, 3, ORANGE);
+	} else {
+		centered(y, settings.microphone ? "Спроси касанием:" :
+		    "Микрофон выключен. Спроси касанием:", MUTED);
+	}
+	y = 326;
+	for (int i = 0; i < 2; i++, y += 42) {
+		const int n = (int)((t.first + (unsigned int)i) % COUNT(questions));
+		const int on = zone(LEFT, y - 2, WIDE, 42, PICK, n);
+
+		panel_round(LEFT, y, WIDE, 38, 14, on ? CARD_ON : CARD);
+		centered(y + 9, questions[n], CREAM);
+	}
+	if (t.microphone != -1) {
+		button(LEFT, 268, "Готово", FINISH, 1);
+		button(306, 146, "Отмена", LEAVE, 0);
+	} else {
+		button(LEFT, 268, "Говорить", AGAIN, 1);
+		button(306, 146, "Закрыть", LEAVE, 0);
+	}
+}
+
+static void
+draw_confirm(void)
+{
+	char text[96];
+
+	(void)snprintf(text, sizeof(text), "Отправить запись, %d с?",
+	    (int)((t.recorded + RATE / 2) / RATE));
+	panel_text(BOLD, 240 - panel_text_width(BOLD, text) / 2, 296, WIDE, text,
+	    CREAM);
+	centered(334, "Её получит модель xAI. Она сможет прочитать", MUTED);
+	centered(334 + LINE, "показания этой платы.", MUTED);
+	button(LEFT, 268, "Отправить", SEND, 1);
+	button(306, 146, "Не надо", LEAVE, 0);
+}
+
+static void
+draw_working(void)
+{
+	int y = 288;
+
+	if (t.question[0] != '\0')
+		y = paragraph(y, t.question, MUTED, 1) + 4;
+	for (int i = t.step_count > 3 ? t.step_count - 3 : 0; i < t.step_count;
+	    i++, y += LINE) {
+		panel_icon(ICON_CHECK, LEFT - 4, y - 4, MINT);
+		panel_text(SMALL, LEFT + 30, y, WIDE - 30, t.steps[i], CREAM);
+	}
+	panel_text(SMALL, LEFT, y, WIDE, t.question[0] == '\0' ?
+	    "Разбираю слова…" : "Думаю…", ORANGE);
+	button(106, 268, "Отмена", LEAVE, 0);
+}
+
+static void
+draw_answer(void)
+{
+	const int room = BUTTONS - 8 - ANSWER_TOP;
+
+	if (t.question[0] != '\0')
+		(void)panel_text(SMALL, LEFT, 284, WIDE, t.question, MUTED);
+	panel_clip(ANSWER_TOP, BUTTONS - 8);
+	t.height = paragraph(ANSWER_TOP - t.scroll, t.answer, CREAM, 100) +
+	    t.scroll - ANSWER_TOP;
+	if (t.height > room)
+		panel_round(468, ANSWER_TOP + (room - 30) * t.scroll /
+		    (t.height - room), 4, 30, 2, CARD_ON);
+	panel_clip(TALK_TOP, 480);
+	button(LEFT, 268, t.failed ? "Повторить" : "Ещё вопрос", AGAIN, 1);
+	button(306, 146, "Закрыть", LEAVE, 0);
+}
+
+static void
+act(const struct zone *z, uint64_t now)
+{
+	switch (z->action) {
+	case FINISH:
+		end_recording(now);
+		break;
+	case SEND:
+		ask(NULL, now);
+		break;
+	case PICK:
+		t.first += 2;
+		ask(questions[z->value], now);
+		break;
+	case AGAIN:
+		stop_child();
+		listen(settings.microphone);
+		break;
+	case LEAVE:
+		t.leave = 1;
+		break;
+	case NONE:
+		break;
+	}
+}
+
+int
+talk_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
+{
+	const int most = t.height - (BUTTONS - 8 - ANSWER_TOP);
+
+	if (phase == EQML_DOWN) {
+		t.touched = 1;
+		t.moved = 0;
+		t.down_y = t.last_y = y;
+		t.down = (struct zone){ .action = NONE };
+		for (size_t i = 0; i < t.zone_count; i++) {
+			const struct zone *z = &t.zones[i];
+
+			if (x >= z->x && x < z->x + z->width && y >= z->y &&
+			    y < z->y + z->height)
+				t.down = *z;
+		}
+		t.drawing = 1;
+	} else if (!t.touched) {
+		/* The panel first reports the way to the new touch. */
+	} else if (phase == EQML_MOVE) {
+		if (t.state != ANSWERED || t.down.action != NONE ||
+		    (!t.moved && abs(y - t.down_y) < SLIP))
+			return 0;
+		if (t.moved)
+			t.scroll += t.last_y - y;
+		t.scroll = t.scroll > most ? most : t.scroll;
+		t.scroll = t.scroll < 0 ? 0 : t.scroll;
+		t.moved = 1;
+		t.last_y = y;
+		t.drawing = 1;
+	} else {
+		const struct zone *z = &t.down;
+
+		t.touched = 0;
+		t.drawing = 1;
+		if (phase == EQML_UP && !t.moved && x >= z->x - SLIP &&
+		    x < z->x + z->width + SLIP && y >= z->y - SLIP &&
+		    y < z->y + z->height + SLIP)
+			act(z, now);
+	}
+	return t.leave;
+}
+
+int
+talk_wait(struct pollfd *pfd, uint64_t now)
+{
+	pfd->fd = t.microphone != -1 ? t.microphone : t.output;
+	pfd->events = POLLIN;
+	if (t.drawing)
+		return 0;
+	if (t.state == WORKING)
+		return t.until <= now ? 0 : (int)(t.until - now);
+	return -1;
+}
+
+int
+talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
+{
+	static void (*const pages[])(void) = { draw_asking, draw_confirm,
+	    draw_working, draw_answer };
+
+	if (pfd->fd != -1 && pfd->revents != 0) {
+		if (pfd->fd == t.microphone)
+			record(now);
+		else if (pfd->fd == t.output)
+			hear_child();
+	}
+	if (t.state == WORKING && now >= t.until)
+		fail("Думаю слишком долго. Спроси ещё раз.");
+	if (!t.drawing)
+		return 0;
+	t.drawing = 0;
+	t.zone_count = 0;
+	panel_clip(TALK_TOP, 480);
+	panel_fill(0, TALK_TOP, 480, 480 - TALK_TOP, BG);
+	pages[t.state]();
+	return panel_show(ui) == -1 ? -1 : 1;
+}

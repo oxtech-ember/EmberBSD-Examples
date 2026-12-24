@@ -36,6 +36,8 @@ int panel_text_width(enum font, const char *utf8);
 /* Return the x after the text. A text wider than the limit ends with dots. */
 int panel_text(enum font, int x, int y, int limit, const char *utf8,
     uint16_t color);
+/* Hide the rows above this one, which is at a multiple of 40. */
+int panel_from(struct eqml_ui *, int top);
 /* Put the changed rows on the screen. Return -1 after an error. */
 int panel_show(struct eqml_ui *);
 

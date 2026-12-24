@@ -13,6 +13,7 @@
 #include "device.h"
 #include "panel.h"
 #include "settings.h"
+#include "talk.h"
 #include "wifi.h"
 
 /* make-art.py puts the letters of these texts into the large font. */
@@ -77,7 +78,7 @@ static struct {
 	struct wifi_network network;
 	char password[WIFI_PASSWORD + 1];
 	int shift, symbols, reveal;
-	int battery, no_brightness, remembered;
+	int battery, no_brightness, remembered, ready;
 	int leave;
 } s = { .pressed = -1, .glide_at = NEVER, .redraw_at = NEVER,
     .restart_at = NEVER };
@@ -122,6 +123,26 @@ save(void)
 		(void)remove(SETTINGS_FILE ".new");
 	else
 		(void)rename(SETTINGS_FILE ".new", SETTINGS_FILE);
+}
+
+int
+settings_change(const char *name, int value)
+{
+	int *target = strcmp(name, "volume") == 0 ? &settings.volume :
+	    strcmp(name, "brightness") == 0 && !s.no_brightness ?
+	    &settings.brightness : NULL;
+	int error;
+
+	if (target == NULL || value < (target == &settings.volume ? 0 : 10) ||
+	    value > 100)
+		return -1;
+	error = target == &settings.volume ? device_volume(value) :
+	    device_brightness(value);
+	if (error == -1)
+		return -1;
+	*target = value;
+	save();
+	return 0;
 }
 
 uint64_t
@@ -324,7 +345,9 @@ draw_menu(void)
 	menu_row(&y, ICON_SPEAKER, "Голос и характер", text, VOICE);
 	menu_row(&y, ICON_SHIELD, "Разрешения", "Что Spark делает сам", RULES);
 	menu_row(&y, ICON_BOOK, "Память", "Worktree · 6 случаев", MEMORY);
-	menu_row(&y, ICON_MIND, "Чем думает", "Сервер не подключён", MIND);
+	talk_model(text, sizeof(text));
+	menu_row(&y, ICON_MIND, "Чем думает", !s.ready ? "Нужен ключ модели" :
+	    text, MIND);
 	if (settings.sleep < 3)
 		(void)snprintf(text, sizeof(text), "Гаснет через %s",
 		    times[settings.sleep]);
@@ -574,15 +597,19 @@ draw_memory(void)
 static void
 draw_mind(void)
 {
+	char text[64];
 	int y = begin(TITLE("Чем думает"));
 
-	fact(&y, "Где", "На сервере");
-	fact(&y, "Сервер", "не задан");
-	fact(&y, "Модель", "не выбрана");
+	talk_model(text, sizeof(text));
+	fact(&y, "Где", "xAI, напрямую");
+	fact(&y, "Модель", text[0] != '\0' ? text : "не выбрана");
+	fact(&y, "Ключ", s.ready ? "есть" : "нет");
 	fact(&y, "Связь", wifi.connected ? "Wi-Fi есть" : "нет сети");
+	fact(&y, "Часы", device_clock_set() ? "сверены" : "не сверены");
 	y += 12;
-	note(&y, "Макет: сам Spark сюда ещё не переехал.\n"
-	    "Без сервера останутся показания,\nкамера и сохранённые записи.");
+	note(&y, s.ready ? "Слова и показания платы уходят в xAI\n"
+	    "только с твоим вопросом." :
+	    "Ключ вписывают с компьютера в файл\n/etc/spark/key.");
 	end(y);
 }
 
@@ -650,6 +677,8 @@ enter(enum page page, uint64_t now)
 	s.drawing = 1;
 	if (page == MENU || page == WIFI)
 		wifi_status();
+	if (page == MENU || page == MIND)
+		s.ready = talk_ready();
 	if (page == WIFI)
 		wifi_scan(now);
 	if (page == DEVICE)

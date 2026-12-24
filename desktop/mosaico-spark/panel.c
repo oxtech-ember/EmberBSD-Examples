@@ -3,6 +3,7 @@
 
 #include <sys/mman.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "mosaico-spark.h"
@@ -15,6 +16,7 @@
 #define ICON 28
 
 static uint16_t *pixels;
+static uint8_t *masks[8];	/* the letters and icons, 0 to 63 */
 static struct eqml_bitmap strips[STRIPS];
 static unsigned int dirty;	/* a bit for each strip */
 static int clip_top, clip_bottom = SIZE;
@@ -41,6 +43,41 @@ static const struct {
 	    sizeof(font_title) / sizeof(font_title[0]), FONT_TITLE_HEIGHT }
 };
 
+/* The compiler packs the images. A letter needs a part of many rows, so read
+ * all of them one time. */
+static int
+open_masks(void)
+{
+	const struct eqml_program *kit = eqml_kit.program;
+	uint16_t line[512];
+
+	for (size_t i = 0; i < kit->node_count && i < 8; i++) {
+		const struct eqml_bitmap *b = kit->nodes[i].bitmap;
+
+		if (kit->nodes[i].kind != EQML_NODE_IMAGE || b->width > 512)
+			continue;
+		masks[i] = malloc((size_t)b->width * b->height);
+		if (masks[i] == NULL)
+			return -1;
+		for (uint16_t y = 0; y < b->height; y++) {
+			eqml_bitmap_read(b, y, 0, b->width, line);
+			for (size_t x = 0; x < b->width; x++)
+				masks[i][(size_t)y * b->width + x] =
+				    line[x] >> 5 & 63;
+		}
+	}
+	return 0;
+}
+
+static void
+close_masks(void)
+{
+	for (size_t i = 0; i < 8; i++) {
+		free(masks[i]);
+		masks[i] = NULL;
+	}
+}
+
 int
 panel_open(void)
 {
@@ -48,10 +85,15 @@ panel_open(void)
 
 	if (pixels != NULL)
 		return 0;
+	if (open_masks() == -1) {
+		close_masks();
+		return -1;
+	}
 	pixels = mmap(NULL, SIZE * SIZE * sizeof(*pixels),
 	    PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	if (pixels == MAP_FAILED) {
 		pixels = NULL;
+		close_masks();
 		return -1;
 	}
 	for (i = 0; i < STRIPS; i++)
@@ -73,6 +115,7 @@ panel_close(struct eqml_ui *ui)
 		(void)eqml_ui_set_bitmap(ui, nodes[i], NULL);
 	(void)munmap(pixels, SIZE * SIZE * sizeof(*pixels));
 	pixels = NULL;
+	close_masks();
 	dirty = 0;
 }
 
@@ -190,12 +233,12 @@ stamp(size_t node, int from_x, int from_y, int width, int height, int x, int y,
 		return;
 	from_y += skip;
 	for (; height > 0; height--, y++, from_y++) {
-		const uint16_t *in = mask->pixels + from_y * mask->width +
+		const uint8_t *in = masks[node] + from_y * mask->width +
 		    from_x;
 		uint16_t *out = pixels + y * SIZE + x;
 
 		for (int i = 0; i < width; i++) {
-			const unsigned int alpha = in[i] >> 5 & 63;
+			const unsigned int alpha = in[i];
 
 			if (alpha > 60)
 				out[i] = color;
@@ -279,6 +322,15 @@ panel_text(enum font font, int x, int y, int limit, const char *text,
 		x += g->advance;
 	}
 	return x;
+}
+
+int
+panel_from(struct eqml_ui *ui, int top)
+{
+	for (int i = 0; i < STRIPS; i++)
+		if (eqml_ui_set_visible(ui, nodes[i], i * STRIP >= top) == -1)
+			return -1;
+	return 0;
 }
 
 int

@@ -1,0 +1,43 @@
+{
+  "name": "mosaico",
+  "roleFile": "role.md",
+  "model": {
+    "baseUrl": "https://api.x.ai",
+    "keyEnv": "XAI_API_KEY",
+    "alias": "grok-4.3",
+    "maxAnswer": 2000
+  },
+  "limits": {"maxTurns": 5},
+  "transport": {"caFile": "roots.pem", "timeoutMs": 60000, "maxBytes": 65536},
+  "companion": {
+    "language": "ru",
+    "history": "/var/run/spark/history.json",
+    "readings": [
+      {"name": "battery", "title": "Батарея",
+       "description": "Battery voltage, current and temperature. The values in ampere hours are not calibrated.",
+       "argv": ["/usr/sbin/envstat", "-d", "bq27220g0"]},
+      {"name": "motion", "title": "Движение и компас",
+       "description": "Acceleration, rotation, magnetic field and the temperature of the board.",
+       "argv": ["/usr/sbin/envstat"], "drop": ["bq27220", "battery", "gauge"]},
+      {"name": "wifi", "title": "Wi-Fi",
+       "description": "State, channel frequency and protection of the Wi-Fi connection.",
+       "argv": ["/usr/sbin/wpa_cli", "-i", "espwifi0", "status"],
+       "keep": ["^wpa_state=", "^freq=", "^key_mgmt=", "^pmf=", "^pairwise_cipher="]},
+      {"name": "storage", "title": "Место на диске",
+       "description": "Size and free space of the filesystems in KiB. The root is flash memory, the others are RAM.",
+       "argv": ["/bin/df", "-k"]},
+      {"name": "programs", "title": "Программы",
+       "description": "Running programs with their memory in KiB and processor time.",
+       "argv": ["/bin/ps", "-axo", "rss,time,comm"]},
+      {"name": "log", "title": "Журнал ядра",
+       "description": "The last messages of the kernel, without those of the radio.",
+       "argv": ["/sbin/dmesg"], "last": 40, "drop": ["[Ww][Ii][Ff][Ii]"]}
+    ],
+    "settings": [
+      {"name": "brightness", "description": "Change the brightness of the screen, in percent.",
+       "minimum": 10, "maximum": 100},
+      {"name": "volume", "description": "Change the volume of the speaker, in percent.",
+       "minimum": 0, "maximum": 100}
+    ]
+  }
+}

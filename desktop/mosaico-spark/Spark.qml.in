@@ -35,7 +35,7 @@ Rectangle {
         Image { id: wifiOff; x: 388; y: 24; @wifi-off@ }
         Image { id: wifiOn; x: 388; y: 24; @wifi@; visible: false }
         Image { x: 430; y: 23; @gear@ }
-        Image { x: @c:demo:342@; y: 21; @demo@ }
+        Image { id: demoMark; x: @c:demo:342@; y: 21; @demo@ }
         Item { x: 372; y: 0; width: 108; height: 74
             MouseArea { anchors.fill: parent; onClicked: app.settings() }
         }

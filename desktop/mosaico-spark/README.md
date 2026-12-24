@@ -1,14 +1,15 @@
 # Mosaico Spark
 
-An interactive mock-up of [Spark](https://github.com/oxtech-ember/EmberBSD-Spark)
-as a companion for repairs, for the 480 × 480 panel of ESP-Mosaico. The texts on
-the screen are in Russian. A label on the main page says that it is a mock-up.
+[Spark](https://github.com/oxtech-ember/EmberBSD-Spark) as a companion, for the
+480 × 480 panel of ESP-Mosaico. The texts on the screen are in Russian.
 
-**Real:** the pages, the touches, the motion, the live picture of the camera and
-the settings of the device: Wi-Fi, brightness, volume and the battery.
-**From a script in `spark.c`:** the modules, the voice, the vehicle data, the
-knowledge base and the answers. The program does not run Spark, record sound or
-send data.
+**Real:** the conversation about the device (see [The real Spark](#the-real-spark)),
+the pages, the touches, the motion, the live picture of the camera and the
+settings of the device.
+**From a script in `spark.c`:** the modules in the right slot, the vehicle data,
+the knowledge base and the repair scenario. A label on the main page then says
+that this is a mock-up. Without the files of Spark all conversations come from
+the script.
 
 ## The idea
 
@@ -49,10 +50,11 @@ Touch the gear on the main page.
 | Page | Real | Part of the mock-up |
 | --- | --- | --- |
 | Wi-Fi | scan, password, connection, address | |
-| Глаза и уши (eyes and ears) | the switches stop the camera and the *Speak* button | the question before data leaves the device |
-| Голос и характер (voice and character) | volume | spoken answers, humor |
+| Глаза и уши (eyes and ears) | the switches stop the camera and the microphone; the question before a recording leaves the device | |
+| Голос и характер (voice and character) | volume, humor in the answers | spoken answers |
 | Разрешения (permissions) | the rule to erase codes changes the last step of the scenario | the other two rules |
-| Память (memory), Чем думает (mind) | | all values |
+| Память (memory) | | all values |
+| Чем думает (mind) | model, key, network, clock | |
 | Экран (screen) | brightness, time until the panel is dark | |
 | Устройство (device) | version, time since start, battery voltage, restart | |
 
@@ -82,6 +84,38 @@ The host test runs `wifi.c` with a model of `wpa_supplicant`:
 ```sh
 python3 -B desktop/mosaico-spark/test-wifi.py
 ```
+
+## The real Spark
+
+*Говорить* (Speak) records a question, or the user touches one of two written
+questions. `talk.c` then starts one process for the question: `agent-lua` with
+[`companion.lua`](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/examples/companion.lua).
+The model hears the recording, reads the device with the tools in
+[`spark/agent.json`](spark/agent.json), and answers. It can also change the
+brightness and the volume. The screen shows each reading. The memory for Spark is
+in use only during the question: about 1.8 MB.
+
+| File on the board | Source |
+| --- | --- |
+| `/usr/bin/agent-lua` | [static cross build](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/cross-build.md) of Spark |
+| `/usr/share/spark/companion.lua` | one file, see [Ask about the device](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/runtime.md#ask-about-the-device) |
+| `/etc/spark/agent.json`, `role.md` | the directory `spark` |
+| `/etc/spark/roots.pem` | the CA certificates for `api.x.ai`, for example GTS Root R1 and R4 |
+| `/etc/spark/key` | the xAI key, one line, mode 0600 |
+
+**What leaves the device:** the recording, the questions, the readings and the
+last four questions with their answers go to xAI, and only for a question of the
+user. The configuration removes the messages of the radio from the kernel log,
+because they have the names of near networks, and `companion.lua` removes network
+addresses. The recording is in `/var/run/spark`, which only root can read, and exists until the answer or a cancel.
+
+**The key** is on the device, thus each person with root access can read it. Use
+a key with a spending limit. A product must use a server that keeps the key.
+
+**The clock.** TLS needs the date, and the board has no clock with a battery. The
+program asks `netbsd.pool.ntp.org` after each start (SNTP, without
+authentication), and tries again less and less often after a failure. This needs
+`timeout` and `getent` on the board.
 
 ## Build and run
 

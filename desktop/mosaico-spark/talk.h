@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+
+#ifndef MOSAICO_SPARK_TALK_H
+#define MOSAICO_SPARK_TALK_H
+
+#include <poll.h>
+#include <stdint.h>
+
+#include "eqml_input.h"
+
+/* A question to the real Spark: the recording, its program and its answer.
+ * The program is agent-lua with companion.lua of EmberBSD-Spark. */
+
+enum mood { MOOD_LISTENS, MOOD_THINKS, MOOD_HAPPY, MOOD_SAD, MOOD_CALM };
+
+#define TALK_TOP 280		/* the first row of the page */
+
+/* Report whether the program, its configuration and a key are there. */
+int talk_ready(void);
+/* The name of the model, for the settings. */
+void talk_model(char *, size_t);
+int talk_open(int microphone, uint64_t now);
+void talk_close(struct eqml_ui *);
+/* Return 1 when the user leaves the page. */
+int talk_pointer(enum eqml_phase, int x, int y, uint64_t now);
+int talk_wait(struct pollfd *, uint64_t now);
+/* Return 1 for a new picture and -1 after an error. */
+int talk_work(struct eqml_ui *, const struct pollfd *, uint64_t now);
+enum mood talk_mood(void);
+/* Before the program ends: stop the child and remove the recording. */
+void talk_stop(void);
+
+#endif

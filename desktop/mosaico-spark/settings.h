@@ -19,6 +19,9 @@ struct settings {
 extern struct settings settings;
 
 void settings_load(void);
+/* Spark changes a setting by its name: "brightness" or "volume", in percent.
+ * Return -1 if there is no such setting. */
+int settings_change(const char *name, int value);
 /* Milliseconds without a touch before the screen goes dark, or 0. */
 uint64_t settings_sleep_ms(void);
 int settings_open(uint64_t now);

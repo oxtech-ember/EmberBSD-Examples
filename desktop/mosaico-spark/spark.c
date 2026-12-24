@@ -10,13 +10,16 @@
 #include <sys/types.h>
 #include <sys/resource.h>
 
+#include <signal.h>
 #include <string.h>
 
 #include "camera.h"
 #include "device.h"
 #include "mosaico-spark.h"
+#include "panel.h"
 #include "settings.h"
 #include "spark.h"
+#include "talk.h"
 #include "wifi.h"
 
 #define N(name) eqml_spark_node_##name
@@ -25,7 +28,7 @@
 #define NEVER UINT64_MAX
 
 enum page { HOME, LISTEN, THINK, FINDING, LIVE, LOOK, SWAP, PROOF, PICK,
-	SETTINGS };
+	SETTINGS, ASK };
 enum module { NONE, OBD, METER, UART };
 enum eyes { OPEN, HALF, SHUT, HAPPY };
 enum speech { HELLO, SAY_OBD, SAY_METER, SAY_UART, NEED, DONE, SAY_OFF, PHOTO,
@@ -41,7 +44,8 @@ static const char *const signals[] = { "talk", "stopTalk", "cancel", "look",
 	"eraseUp", "later", "poke", "settings" };
 static const size_t pages[] = { N(homePage), N(listenPage), N(thinkPage),
 	N(findingPage), N(livePage), N(lookPage), N(swapPage), N(proofPage),
-	N(pickPage), N(panelPage) };
+	N(pickPage), N(panelPage),
+	N(panelPage) };
 static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
@@ -75,7 +79,10 @@ static struct {
 	uint32_t noise;
 	uint64_t now;
 	uint64_t ring_at, blink_at, step_at, live_at, slot_at, erase_at, wifi_at, touched_at;
-	int asleep, waking;
+	int asleep, waking, real;
+	uint64_t clock_at;
+	uint32_t clock_pause;
+	enum mood mood;
 } spark;
 
 /* The UI functions fail only without memory or for a wrong node. The program
@@ -139,13 +146,19 @@ say(enum speech what)
 static void
 go(enum page page)
 {
-	const int with_ring = page == HOME || page == LISTEN || page == THINK;
+	const int with_ring = page == HOME || page == LISTEN || page == THINK ||
+	    page == ASK;
 
 	if (spark.page == LOOK && page != LOOK)
 		camera_show(0);
 	spark.page = page;
 	spark.step_at = spark.live_at = spark.erase_at = NEVER;
-	one_of(pages, COUNT(pages), page);
+	for (size_t i = 0; i < COUNT(pages); i++)
+		if (pages[i] != pages[page])
+			visible(pages[i], 0);
+	visible(pages[page], 1);
+	/* The real Spark has no demo modules. */
+	visible(N(demoMark), !spark.real || spark.module != NONE);
 	visible(N(stage), with_ring);
 	visible(N(eraseItem), settings.erase_rule != 2);
 	visible(N(slots), with_ring);
@@ -337,6 +350,15 @@ handle(enum event event)
 	case TALK:
 		if (spark.page != HOME)
 			break;
+		if (spark.real && spark.module == NONE) {
+			if (talk_open(settings.microphone, spark.now) == -1)
+				break;
+			if (panel_from(spark.ui, TALK_TOP) == -1)
+				spark.error = 1;
+			go(ASK);
+			spark.mood = MOOD_CALM;
+			break;
+		}
 		if (settings.microphone) {
 			listen();
 		} else {
@@ -434,6 +456,8 @@ handle(enum event event)
 			break;
 		if (settings_open(spark.now) == -1)
 			break;
+		if (panel_from(spark.ui, 0) == -1)
+			spark.error = 1;
 		go(SETTINGS);
 		break;
 	case POKE:
@@ -479,7 +503,8 @@ ring_step(void)
 	one_of(rings, COUNT(rings), spark.ring);
 	/* Nobody sees the motion while the screen is dark. */
 	spark.ring_at = spark.asleep ? spark.now + 2000 :
-	    spark.now + (spark.page == THINK ? 60 :
+	    spark.now + (spark.page == THINK || (spark.page == ASK &&
+	    spark.mood == MOOD_THINKS) ? 60 :
 	    spark.page == LISTEN ? 100 : 180);
 }
 
@@ -497,9 +522,44 @@ on_signal(void *cookie, const char *name)
 }
 
 static void
+look_around(void)
+{
+	const int real = talk_ready();
+
+	/* This stops the screen for a moment, so try less and less often. */
+	if (wifi.connected && spark.now >= spark.clock_at &&
+	    !device_clock_set() && device_set_clock() == -1) {
+		if (spark.clock_pause < 600000)
+			spark.clock_pause = spark.clock_pause * 2 + 20000;
+		spark.clock_at = spark.now + spark.clock_pause;
+	}
+	if (real != spark.real) {
+		spark.real = real;
+		visible(N(demoMark), !real || spark.module != NONE);
+	}
+}
+
+/* The face follows the conversation. */
+static void
+show_mood(void)
+{
+	const enum mood mood = talk_mood();
+
+	if (mood == spark.mood)
+		return;
+	spark.mood = mood;
+	visible(N(wave), mood == MOOD_LISTENS);
+	visible(N(face), mood != MOOD_LISTENS);
+	gaze(0, mood == MOOD_THINKS ? -6 : 0);
+	set_eyes(mood == MOOD_HAPPY ? HAPPY : mood == MOOD_SAD ? HALF : OPEN,
+	    mood == MOOD_HAPPY || mood == MOOD_SAD ? 2500 : 1200);
+}
+
+static void
 show_wifi(void)
 {
 	wifi_status();
+	look_around();
 	visible(N(wifiOn), wifi.connected);
 	visible(N(wifiOff), !wifi.connected);
 	spark.wifi_at = spark.now + 10000;
@@ -513,7 +573,9 @@ sleep_step(void)
 
 	if (spark.asleep || limit == 0 || spark.now < spark.touched_at + limit)
 		return;
-	if (spark.page == LISTEN || spark.page == THINK || spark.page == LOOK) {
+	if (spark.page == LISTEN || spark.page == THINK || spark.page == LOOK ||
+	    (spark.page == ASK && (spark.mood == MOOD_LISTENS ||
+	    spark.mood == MOOD_THINKS))) {
 		spark.touched_at = spark.now;
 		return;
 	}
@@ -537,6 +599,14 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 			spark.waking = 0;
 		return 1;
 	}
+	if (spark.page == ASK) {
+		if (talk_pointer(phase, x, y, now)) {
+			go(HOME);
+			say(HELLO);
+			talk_close(spark.ui);
+		}
+		return 1;
+	}
 	if (spark.page != SETTINGS)
 		return 0;
 	if (settings_pointer(phase, x, y, now)) {
@@ -558,6 +628,8 @@ program_start(struct eqml_ui *ui)
 	spark.step_at = spark.live_at = spark.slot_at = spark.erase_at = NEVER;
 	/* A password can be in the memory, so write no core file. */
 	(void)setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+	/* Spark can end before it reads all of its input. */
+	(void)signal(SIGPIPE, SIG_IGN);
 	settings_load();
 	eqml_ui_set_signal_handler(ui, on_signal, NULL);
 	return camera_start(ui);
@@ -569,11 +641,13 @@ program_wait(struct pollfd *pfd, uint64_t now)
 	const uint64_t due[] = { spark.ring_at, spark.blink_at, spark.step_at,
 	    spark.live_at, spark.slot_at, spark.erase_at,
 	    /* The settings look at the network by themselves. */
-	    spark.page == SETTINGS ? NEVER : spark.wifi_at,
+	    spark.page == SETTINGS || spark.page == ASK ? NEVER :
+	    spark.wifi_at,
 	    spark.asleep || settings_sleep_ms() == 0 ? NEVER :
 	    spark.touched_at + settings_sleep_ms() };
 	int timeout = camera_wait(pfd, now);
-	int other = spark.page == SETTINGS ? settings_wait(now) : wifi_wait(now);
+	int other = spark.page == SETTINGS ? settings_wait(now) :
+	    spark.page == ASK ? talk_wait(pfd, now) : wifi_wait(now);
 	size_t i;
 
 	if (timeout < 0 || (other >= 0 && other < timeout))
@@ -610,6 +684,13 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		if (drawn == -1)
 			return -1;
 		changed |= drawn;
+	} else if (spark.page == ASK) {
+		const int drawn = talk_work(ui, pfd, now);
+
+		if (drawn == -1)
+			return -1;
+		changed |= drawn;
+		show_mood();
 	} else {
 		(void)wifi_work(now);
 		if (now >= spark.wifi_at) {
@@ -660,6 +741,7 @@ void
 program_stop(void)
 {
 	wifi_stop();
+	talk_stop();
 	/* The panel keeps its brightness for the next program. */
 	if (spark.asleep)
 		(void)device_brightness(settings.brightness);

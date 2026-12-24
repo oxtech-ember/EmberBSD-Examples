@@ -33,6 +33,9 @@ def rgb(text):
 
 def save(name, image):
     image = image.convert("RGB")
+    # The compiler packs only images with at most 256 colors.
+    if len(image.getcolors(image.width * image.height)) > 256:
+        image = image.quantize(256, dither=Image.Dither.NONE).convert("RGB")
     image.save(OUT / f"{name}.png")
     sizes[name] = image.size
 
@@ -541,7 +544,7 @@ button("unplug", 268, 54, "Отключить модуль", None, PANEL, CREAM,
 KIT = HERE / "kit"
 KIT.mkdir(exist_ok=True)
 ASCII = "".join(map(chr, range(0x20, 0x7f)))
-RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»—–·…№°•"
+RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»„“”‘’—–·…№°•±≈×→€₽"
 source = (HERE / "settings.c").read_text()
 titles = "".join(re.findall(r'TITLE\("([^"]*)"\)', source))
 header = ["/* Written by make-art.py. */", "struct glyph { uint16_t code, x, y; uint8_t width; int8_t left; uint8_t advance; };"]

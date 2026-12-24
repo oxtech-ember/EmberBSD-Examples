@@ -44,7 +44,8 @@ main(void)
 	static const char lines[WORKSHOP_ANSWER_LINES][WORKSHOP_ANSWER_LINE_BYTES] = {
 		"Inspect the latch.", "Check both ends.", "", "", "", "", ""
 	};
-	const struct eqml_bitmap bitmap = { 160, 120, pixels, 160 * 120, NULL, 0 };
+	const struct eqml_bitmap bitmap = { .width = 160, .height = 120,
+	    .pixels = pixels, .pixel_count = 160 * 120 };
 	struct eqml_ui *ui = eqml_ui_create(&eqml_sparkworkshop, NULL, NULL);
 	assert(ui != NULL);
 	eqml_ui_set_signal_handler(ui, signal_seen, NULL);
