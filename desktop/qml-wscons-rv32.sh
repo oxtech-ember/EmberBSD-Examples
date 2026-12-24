@@ -46,8 +46,13 @@ qml_scene()
 qml_link()
 {
 	qml_lib=$SYSROOT/usr/lib
+	# A static C program never uses its unwind tables, but they are a part of
+	# the loaded image. Those of libc come from the archive.
+	printf '%s\n' 'SECTIONS { /DISCARD/ : { *(.eh_frame .eh_frame.*) *(.ident) } } INSERT AFTER .text;' \
+	    > "$qml_objs/static.ld"
 	qml_cc --ld-path="$HOST_PREFIX/bin/ld.lld" -static -nostdlib \
-	    -Wl,--gc-sections,-s -o "$OUT/$qml_app" \
+	    -Wl,--gc-sections,-s,--no-eh-frame-hdr,-T,"$qml_objs/static.ld" \
+	    -o "$OUT/$qml_app" \
 	    "$qml_lib/crt0.o" "$qml_lib/crti.o" "$qml_lib/crtbegin.o" "$@" \
 	    -Wl,--start-group "$qml_objs/eqml.o" "$qml_objs/eqml_input.o" \
 	    "$qml_objs/eqml_wsdisplay.o" "$qml_objs/eqml_wsmouse.o" \
