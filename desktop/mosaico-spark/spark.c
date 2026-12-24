@@ -567,7 +567,9 @@ int
 program_wait(struct pollfd *pfd, uint64_t now)
 {
 	const uint64_t due[] = { spark.ring_at, spark.blink_at, spark.step_at,
-	    spark.live_at, spark.slot_at, spark.erase_at, spark.wifi_at,
+	    spark.live_at, spark.slot_at, spark.erase_at,
+	    /* The settings look at the network by themselves. */
+	    spark.page == SETTINGS ? NEVER : spark.wifi_at,
 	    spark.asleep || settings_sleep_ms() == 0 ? NEVER :
 	    spark.touched_at + settings_sleep_ms() };
 	int timeout = camera_wait(pfd, now);

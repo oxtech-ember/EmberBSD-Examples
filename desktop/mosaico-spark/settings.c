@@ -26,6 +26,7 @@
 #define HEAD 84			/* rows above the list */
 #define END 480
 #define NEVER UINT64_MAX
+#define SLIP 24			/* a finger moves so much in a touch: 2 mm */
 
 enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, RULES, MEMORY, MIND,
 	SCREEN, DEVICE };
@@ -69,7 +70,7 @@ static struct {
 	/* A redraw can move the zones under the finger, so keep these. */
 	struct zone down;
 	struct wifi_network down_network;
-	int down_y, last_y, moved, drawing;
+	int touched, down_y, last_y, moved, drawing;
 	int scroll, height;	/* of the list */
 	int speed;		/* of the list, in 1/16 pixels per step */
 	uint64_t moved_at, glide_at, redraw_at, restart_at;
@@ -215,7 +216,7 @@ static void
 menu_row(int *y, enum icon icon, const char *title, const char *value,
     enum page page)
 {
-	const int on = zone(LEFT, *y, WIDE, 76, OPEN, page, NULL);
+	const int on = zone(LEFT, *y - 5, WIDE, 86, OPEN, page, NULL);
 
 	panel_round(LEFT, *y, WIDE, 76, 18, on ? CARD_ON : CARD);
 	panel_icon(icon, 46, *y + 24, ORANGE);
@@ -230,7 +231,7 @@ toggle(int *y, const char *title, const char *value, int *target)
 {
 	const int on = *target;
 
-	(void)zone(LEFT, *y, WIDE, 76, TOGGLE, 0, target);
+	(void)zone(LEFT, *y - 5, WIDE, 86, TOGGLE, 0, target);
 	panel_round(LEFT, *y, WIDE, 76, 18, CARD);
 	panel_text(BOLD, 48, *y + 14, 310, title, CREAM);
 	panel_text(SMALL, 48, *y + 42, 310, value, MUTED);
@@ -374,8 +375,8 @@ draw_wifi(void)
 		wifi_label(n, name);
 		if (wifi.connected && strcmp(name, wifi.name) == 0)
 			continue;
-		on = zone(LEFT, y, WIDE, 60, known ? NETWORK : NOTHING, (int)i,
-		    NULL);
+		on = zone(LEFT, y - 4, WIDE, 68, known ? NETWORK : NOTHING,
+		    (int)i, NULL);
 		panel_round(LEFT, y, WIDE, 60, 16, on ? CARD_ON : CARD);
 		panel_icon(ICON_WIFI, 46, y + 15, signal_color(n->signal));
 		panel_text(BOLD, 92, y + 16, known ? 290 : 180, name,
@@ -668,7 +669,7 @@ settings_open(uint64_t now)
 {
 	if (panel_open() == -1)
 		return -1;
-	s.leave = 0;
+	s.leave = s.touched = s.moved = 0;
 	enter(MENU, now);
 	return 0;
 }
@@ -832,6 +833,14 @@ has_list(void)
 	return s.page != PASSWORD && s.page != JOIN;
 }
 
+/* Report whether the finger is still near the place that it touched. */
+static int
+on_zone(const struct zone *z, int x, int y)
+{
+	return x >= z->x - SLIP && x < z->x + z->width + SLIP &&
+	    y >= z->y - SLIP && y < z->y + z->height + SLIP;
+}
+
 int
 settings_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
 {
@@ -839,6 +848,7 @@ settings_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
 
 	switch (phase) {
 	case EQML_DOWN:
+		s.touched = 1;
 		s.pressed = -1;
 		/* The zone on top is the last one. The list is below the head. */
 		for (size_t i = s.zone_count; i-- > 0;) {
@@ -869,18 +879,25 @@ settings_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
 		s.drawing = 1;
 		break;
 	case EQML_MOVE:
+		/* The panel first reports the way to the new touch. */
+		if (!s.touched)
+			break;
 		if (s.pressed != -1 && !s.moved && s.down.action == SLIDE) {
 			slide(&s.down, x);
 			s.drawing = 1;
 			break;
 		}
-		if (!s.moved && abs(y - s.down_y) < 10)
+		if (!has_list() || (!s.moved && abs(y - s.down_y) < SLIP))
 			break;
-		if (!s.moved)
+		if (!s.moved) {
+			/* Start here, so that the list does not jump. */
 			s.restart_at = NEVER;
-		s.moved = 1;
-		if (!has_list())
+			s.moved = 1;
+			s.last_y = y;
+			s.moved_at = now;
+			s.drawing = 1;
 			break;
+		}
 		if (now > s.moved_at)
 			s.speed = (s.last_y - y) * 256 /
 			    (int)(now - s.moved_at);
@@ -891,12 +908,16 @@ settings_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
 		break;
 	case EQML_UP:
 	case EQML_CANCEL:
+		if (!s.touched)
+			break;
+		s.touched = 0;
 		s.restart_at = NEVER;
 		if (s.pressed != -1 && !s.moved)
 			z = s.down;
 		s.pressed = -1;
 		s.drawing = 1;
-		if (phase == EQML_UP && !s.moved)
+		if (phase == EQML_UP && !s.moved &&
+		    (z.action == SLIDE || on_zone(&z, x, y)))
 			act(&z, now);
 		/* A quick movement continues for a moment. */
 		if (s.moved && now < s.moved_at + 80 && abs(s.speed) > 32)
