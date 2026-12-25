@@ -24,6 +24,10 @@ int device_traffic(struct traffic *);
 void device_version(char *, size_t);
 void device_uptime(char *, size_t);
 void device_restart(void);
+/* Open the keyboard with the orange button, or return -1. */
+int device_button(void);
+/* Return nonzero if the button went down since the last call. */
+int device_button_pressed(int fd);
 /* Open the microphone for mu-law sound, one channel. Return a descriptor that
  * does not wait, or -1. */
 int device_microphone(int rate);

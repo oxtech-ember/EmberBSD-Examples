@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
-"""Draw the images of the Spark mock-up and write Spark.qml from Spark.qml.in.
+"""Draw the images of Spark and write Spark.qml from Spark.qml.in.
 
 Run it only to change the design. It needs Pillow, cairocffi, NumPy and the
 variable fonts Inter and Source Serif 4 (SIL Open Font License).
@@ -109,20 +109,24 @@ def icon(c, kind, x, y, size, color, width=1.9, extra=False):
     elif kind == "plus":
         poly((12, 5), (12, 19))
         poly((5, 12), (19, 12))
-    elif kind == "car":
-        poly((3, 16.5), (3, 12.5), (5.5, 11.5), (7.5, 7), (16, 7), (18.8, 11.5), (21, 12.5), (21, 16.5), close=True)
-        circle(7.5, 17, 1.9)
-        circle(16.5, 17, 1.9)
-    elif kind == "meter":
-        box(5, 3, 14, 18, 2.5)
-        poly((8, 7.5), (16, 7.5))
-        circle(12, 14.5, 3)
-        poly((12, 14.5), (13.8, 12.8))
     elif kind == "chip":
         box(6.5, 6.5, 11, 11, 1.5)
         for t in (9.5, 14.5):
             for a, b in (((t, 3), (t, 6.5)), ((t, 17.5), (t, 21)), ((3, t), (6.5, t)), ((17.5, t), (21, t))):
                 poly(a, b)
+    elif kind == "plug":
+        box(6.5, 8, 11, 6.5, 2)
+        poly((9.5, 3.5), (9.5, 8))
+        poly((14.5, 3.5), (14.5, 8))
+        poly((12, 14.5), (12, 20.5))
+    elif kind == "warning":
+        poly((12, 4), (21, 19.5), (3, 19.5), close=True)
+        poly((12, 10), (12, 14))
+        circle(12, 16.7, 1.1, True)
+    elif kind == "button":
+        box(4, 11, 16, 7.5, 2.5)
+        poly((12, 3.5), (12, 8))
+        poly((9.8, 6), (12, 8.2), (14.2, 6))
     elif kind == "check":
         poly((5, 12.5), (10, 17.5), (19.5, 7))
     elif kind == "close":
@@ -131,8 +135,6 @@ def icon(c, kind, x, y, size, color, width=1.9, extra=False):
     elif kind == "book":
         poly((12, 6.5), (9.5, 5), (3.5, 5), (3.5, 18), (9.5, 18), (12, 19.5), (14.5, 18), (20.5, 18), (20.5, 5),
              (14.5, 5), (12, 6.5), (12, 19.5))
-    elif kind == "pulse":
-        poly((2.5, 12.5), (7, 12.5), (9.5, 6), (13.5, 18.5), (16, 12.5), (21.5, 12.5))
     elif kind == "wifi":
         for r in (9.5, 5.6):
             c.arc(12, 18.5, r + 2, math.radians(222), math.radians(318))
@@ -300,33 +302,8 @@ def eyes():
     pair("eyes-happy", happy)
 
 
-def avatar(name, happy=False):
-    big, size = 4, 60
-    canvas = Canvas(size * big, size * big)
-    c = canvas.c
-    c.scale(big, big)
-    c.set_line_width(0.9)
-    canvas.set(ORANGE)
-    for turn in range(16):
-        a = 2 * math.pi * turn / 16
-        c.new_sub_path()
-        c.arc(30 + 5.2 * math.cos(a), 30 + 5.2 * math.sin(a), 24, 0, 2 * math.pi)
-        c.stroke()
-    canvas.set(CREAM)
-    for cx in (24, 36):
-        if happy:
-            c.set_line_width(2.6)
-            c.set_line_cap(cairo.LINE_CAP_ROUND)
-            c.arc(cx, 32, 3.6, math.radians(200), math.radians(340))
-            c.stroke()
-        else:
-            rounded(c, cx - 3, 23.5, 6, 13, 3)
-            c.fill()
-    save(name, canvas.image().resize((size, size), Image.LANCZOS))
-
-
-def tab(name, kind, side, live, empty=False):
-    """A module on the edge of the screen, at the place of its real slot."""
+def tab(name, side, empty=False):
+    """The place of a slot at the edge of the screen. status.c draws what is in it."""
     # Wider than its visible part, so that it can move without a gap.
     w, h = 72, 112
     canvas = Canvas(w, h)
@@ -336,53 +313,15 @@ def tab(name, kind, side, live, empty=False):
         canvas.set(MUTED, 0.75)
         c.set_line_width(1.6)
         c.set_dash([5, 5])
-        rounded(c, 1, 1, w + 2, h - 2, 20, inner)
+        rounded(c, 1 if side == "right" else -3, 1, w + 2, h - 2, 20, inner)
         c.stroke()
         c.set_dash([])
-        icon(c, kind, 16, h / 2 - 14, 28, MUTED)
+        icon(c, "plus", 16 if side == "right" else 28, h / 2 - 14, 28, MUTED)
     else:
         canvas.set(PANEL)
         rounded(c, 0, 0, w, h, 20, inner)
         c.fill()
-        shift = 12 if side == "left" else 0
-        icon(c, kind, 15 + shift, 28, 30, CREAM)
-        canvas.set(MINT if live else MUTED)
-        c.arc(30 + shift, 82, 4.5, 0, 2 * math.pi)
-        c.fill()
     save(name, canvas.image())
-
-
-def row(name, kind, title, note):
-    """The middle of a wide row. Its panel is a rectangle with two round ends."""
-    f, g = font("bold", 23), font("sans", 17)
-    w, h = round(max(f.getlength(title), g.getlength(note))) + 60, 58
-    canvas = Canvas(w, h, PANEL)
-    icon(canvas.c, kind, 0, 11, 36, ORANGE)
-    image = canvas.image()
-    draw = ImageDraw.Draw(image)
-    draw.text((56, 0), title, font=f, fill=rgb(CREAM))
-    draw.text((56, 34), note, font=g, fill=rgb(MUTED))
-    save(name, image)
-
-
-def row_ends():
-    for name, side in (("row-left", "l"), ("row-right", "r")):
-        canvas = Canvas(20, 88)
-        canvas.set(PANEL)
-        rounded(canvas.c, 0, 0, 20, 88, 20, side)
-        canvas.c.fill()
-        save(name, canvas.image())
-
-
-def step(name, title, source):
-    """One tool call of Spark: what it does and where the data comes from."""
-    w, h = 340, 34
-    image = Image.new("RGB", (w, h), rgb(BG))
-    draw = ImageDraw.Draw(image)
-    draw.text((0, 4), title, font=font("sans", 19), fill=rgb(CREAM))
-    f = font("sans", 15)
-    draw.text((w - f.getlength(source), 8), source, font=f, fill=rgb(MUTED))
-    save(name, image)
 
 
 def small(name, kind, size, color, bg=BG, extra=False):
@@ -391,124 +330,30 @@ def small(name, kind, size, color, bg=BG, extra=False):
     save(name, canvas.image())
 
 
-def pill(name, label, kind, color):
-    f = font("sans", 15)
-    w = round(f.getlength(label)) + (50 if kind else 28)
-    canvas = Canvas(w, 32)
-    canvas.set(PANEL)
-    rounded(canvas.c, 0, 0, w, 32, 16)
-    canvas.c.fill()
-    if kind:
-        icon(canvas.c, kind, 13, 7, 18, color, 2.2)
-    image = canvas.image()
-    ImageDraw.Draw(image).text((38 if kind else 14, 6), label, font=f, fill=rgb(color))
-    save(name, image)
-
-
-def coils():
-    for name, label, color in (("coil", "", PANEL), ("coil-bad", "", "#6a2f1e")):
-        canvas = Canvas(64, 84)
-        c = canvas.c
-        canvas.set(color)
-        rounded(c, 4, 0, 56, 34, 8)
-        c.fill()
-        rounded(c, 20, 30, 24, 54, 6)
-        c.fill()
-        canvas.set(ORANGE if "bad" in name else MUTED)
-        c.set_line_width(2)
-        for y in (42, 50, 58, 66):
-            c.move_to(22, y)
-            c.line_to(42, y - 3)
-            c.stroke()
-        save(name, canvas.image())
-    for n in range(1, 5):
-        text(f"cyl{n}", str(n), "sans", 18, MUTED)
-
-
 ring()
 eyes()
-avatar("avatar")
-avatar("avatar-happy", True)
-pill("mic-on", "Микрофон", "mic", MINT)
 small("wifi", "wifi", 26, CREAM)
 small("wifi-off", "wifi", 26, MUTED, extra=True)
 small("gear", "gear", 28, CREAM)
 save("strip", Image.new("RGB", (480, 40), rgb(BG)))
-tab("tab-camera", "camera", "left", True)
-tab("tab-none", "plus", "right", False, True)
-tab("tab-obd", "car", "right", True)
-tab("tab-meter", "meter", "right", True)
-tab("tab-uart", "chip", "right", True)
+for side in "left", "right":
+    tab(f"{side}-empty", side, True)
+    tab(f"{side}-tab", side)
 
 # status.c draws here.
 save("status-clock", Image.new("RGB", (60, 26), rgb(BG)))
 save("status-power", Image.new("RGB", (90, 26), rgb(BG)))
 save("status-traffic", Image.new("RGB", (130, 24), rgb(BG)))
+save("slot-picture", Image.new("RGB", (56, 64), rgb(PANEL)))
 
 # The voice of Spark on the main page.
-for name, value in {
-        "say-hello": "Что разберём?",
-        "say-obd": "Чувствую машину.\nЧто с ней?",
-        "say-meter": "Щупы у меня.\nКуда ткнём?",
-        "say-uart": "Кто-то бормочет в порт.\nПослушаем?",
-        "say-need": "Верю на слово, но хочу\nпощупать. Подключи OBD-II.",
-        "say-done": "Записал. В следующий раз\nугадаю быстрее.",
-        "say-off": "Отпустил. Справа\nснова пусто.",
-        "say-photo": "Запомнил кадр.\nСпроси меня о нём.",
-        "say-deaf": "Ты это выключил.\nВключается в настройках."}.items():
-    text(name, value, "serif", 29, align="center")
+text("say-hello", "Что разберём?", "serif", 29, align="center")
+text("say-free", "Разъём свободен.\nВынимай без питания.", "serif", 29, align="center")
+text("say-deaf", "Ты это выключил.\nВключается в настройках.", "serif", 29, align="center")
 button("talk", 268, 70, "Говорить", "mic")
-button("stop", 268, 70, "Это всё", "check", PANEL, CREAM)
-button("cancel", 268, 58, "Отмена", None, PANEL, CREAM, 20)
-
-# Listening.
-text("listen", "Слушаю", "serif", 29)
-f = "«Мотор троит", "на холостых.", "Что проверить?»"
-for index, value in enumerate(f):
-    text(f"word{index}", value, "sans", 24, CREAM)
-
-# Work with the tools.
-text("think", "Сейчас разберусь", "serif", 27)
-text("think-again", "Проверяю догадку", "serif", 27)
-step("step0", "Читаю коды", "OBD-II")
-step("step1", "Пропуски по цилиндрам", "OBD-II")
-step("step2", "Ищу похожее в базе", "Worktree")
-step("again0", "Считаю пропуски заново", "OBD-II")
-step("again1", "Сверяю с замером", "Worktree")
-small("step-done", "check", 24, MINT)
-canvas = Canvas(24, 24)
-canvas.set(ORANGE)
-canvas.c.arc(12, 12, 5, 0, 7)
-canvas.c.fill()
-save("step-now", canvas.image())
-
-# The finding.
-text("code303", "P0303", "bold", 50, ORANGE)
-text("code303-note", "Пропуски зажигания, цилиндр 3", "sans", 19, MUTED)
-text("finding", "Код называет симптом.\nЯ подозреваю катушку:\nтак было в 3 случаях из 5.", "serif", 27)
-text("source", "Worktree · Гараж · 5 случаев", "sans", 17, MUTED)
-small("book", "book", 24, MUTED)
-button("show-coil", 344, 70, "Показать катушку", "camera")
-button("live", 70, 70, "", "pulse", PANEL, CREAM)
-
-# Live data.
-text("live-title", "Живые данные", "bold", 24)
-text("rpm-unit", "об/мин", "sans", 20, MUTED)
-for digit in range(10):
-    f = font("bold", 66)
-    image = Image.new("RGB", (44, 54), rgb(BG))
-    box = f.getbbox(str(digit))
-    top = f.getbbox("0")
-    ImageDraw.Draw(image).text(((44 - box[2] - box[0]) / 2, -top[1] + 1), str(digit), font=f, fill=rgb(CREAM))
-    save(f"digit{digit}", image)
-text("live-temp", "Антифриз 86 °C", "sans", 18, MUTED)
-text("live-volt", "Сеть 14,1 В", "sans", 18, MUTED)
-text("live-miss", "Рабочие такты по цилиндрам", "sans", 18, MUTED)
 button("close", 58, 58, "", "close", PANEL, CREAM)
-button("back", 268, 60, "Назад к выводу", None, PANEL, CREAM, 20)
 
 # The camera.
-text("aim-coil", "Наведи на катушку 3", "bold", 22)
 text("aim-any", "Показывай", "bold", 22)
 text("camera-wait", "Открываю глаз", "serif", 24, MUTED)
 text("camera-none", "Не вижу камеру", "serif", 24, MUTED)
@@ -517,37 +362,12 @@ button("use", 268, 66, "Беру этот", "check")
 button("retake", 126, 66, "Ещё раз", None, PANEL, CREAM, 19)
 save("camera-slot", Image.new("RGB", (288, 288), rgb(BG)))
 
-# The test.
-text("swap-title", "Поменяй местами\nкатушки 2 и 3", "serif", 29)
-text("swap-note", "Зажигание выключено. Если пропуски\nуйдут за катушкой, виновата она.", "sans", 19, MUTED, gap=1.35)
-coils()
-button("swapped", 300, 70, "Поменял, заводи")
-
-# The proof.
-text("code302", "P0302", "bold", 50, ORANGE)
-text("code302-note", "Пропуски перешли на цилиндр 2", "sans", 19, MUTED)
-text("proof", "Ушли за катушкой.\nЗначит, меняем её.", "serif", 29)
-text("rule", "Читаю сам. Меняю в машине\nтолько с твоего разрешения.", "sans", 18, MUTED, gap=1.35)
-button("erase", 330, 66, "Удерживай: стереть коды", None, PANEL, CREAM, 20)
-text("later", "Не сейчас", "sans", 18, MUTED)
-pill("saved", "Worktree · Гараж · случай 6", "book", MINT)
-
-# The choice of a module.
-text("pick-title", "Что подключаем?", "serif", 30)
-text("pick-note", "Правый разъём. Модуль представится сам,\nв макете выбери его касанием.", "sans", 16, MUTED, gap=1.35)
-row_ends()
-row("row-obd", "car", "OBD-II", "Машина: коды, обороты, датчики")
-row("row-meter", "meter", "Мультиметр", "Напряжение, ток, прозвонка")
-row("row-uart", "chip", "UART и I²C", "Платы: журналы, адреса, датчики")
-button("unplug", 268, 54, "Отключить модуль", None, PANEL, CREAM, 19)
-
-
 # The settings draw their own text: names of networks are not known here. The
 # fonts and icons are masks in a second scene, Kit.qml.
 KIT = HERE / "kit"
 KIT.mkdir(exist_ok=True)
 ASCII = "".join(map(chr, range(0x20, 0x7f)))
-RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»„“”‘’—–·…№°•±≈×→€₽"
+RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»„“”‘’—–·…№°•±≈×→€₽²−"
 source = (HERE / "settings.c").read_text()
 titles = "".join(re.findall(r'TITLE\("([^"]*)"\)', source))
 header = ["/* Written by make-art.py. */", "struct glyph { uint16_t code, x, y; uint8_t width; int8_t left; uint8_t advance; };"]
@@ -581,8 +401,8 @@ for name, face, size, chars in (("small", "sans", 18, ASCII + RUSSIAN), ("bold",
     header.append(f"static const struct glyph font_{name}[] = {{")
     header += [f"\t{{ {ord(ch)}, {x}, {y}, {w}, {l}, {a} }}," for ch, x, y, w, l, a in glyphs]
     header += ["};", f"#define FONT_{name.upper()}_HEIGHT {height}"]
-ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "book", "shield", "sun", "speaker",
-         "battery", "mind", "erase", "shift", "check", "close")
+ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "sun", "speaker", "battery", "mind",
+         "erase", "shift", "check", "chip", "plug", "warning", "button")
 sheet = Image.new("L", (28 * len(ICONS), 28), 0)
 for index, kind in enumerate(ICONS):
     canvas = Canvas(28, 28, "#000000")

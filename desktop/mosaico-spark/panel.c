@@ -14,6 +14,7 @@
 #define STRIP 40
 #define STRIPS (SIZE / STRIP)
 #define ICON 28
+#define MASK_WIDTH 640	/* the widest sheet of letters or icons */
 
 static uint16_t *pixels;
 static uint8_t *masks[8];	/* the letters and icons, 0 to 63 */
@@ -49,12 +50,12 @@ static int
 open_masks(void)
 {
 	const struct eqml_program *kit = eqml_kit.program;
-	uint16_t line[512];
+	uint16_t line[MASK_WIDTH];
 
 	for (size_t i = 0; i < kit->node_count && i < 8; i++) {
 		const struct eqml_bitmap *b = kit->nodes[i].bitmap;
 
-		if (kit->nodes[i].kind != EQML_NODE_IMAGE || b->width > 512)
+		if (kit->nodes[i].kind != EQML_NODE_IMAGE || b->width > MASK_WIDTH)
 			continue;
 		masks[i] = malloc((size_t)b->width * b->height);
 		if (masks[i] == NULL)
@@ -350,6 +351,25 @@ panel_label(uint16_t *out, int width, int height, int x, int y,
 
 				*p = panel_blend(*p, color, line[i] >> 5 & 63);
 			}
+		}
+	}
+}
+
+void
+panel_sign(uint16_t *out, int width, int x, int y, enum icon icon,
+    uint16_t color)
+{
+	const struct eqml_bitmap *mask =
+	    eqml_kit.program->nodes[eqml_kit_node_icons].bitmap;
+	uint16_t line[ICON];
+
+	for (int j = 0; j < ICON; j++) {
+		eqml_bitmap_read(mask, (uint16_t)j, (uint16_t)(icon * ICON),
+		    ICON, line);
+		for (int i = 0; i < ICON; i++) {
+			uint16_t *p = out + (y + j) * width + x + i;
+
+			*p = panel_blend(*p, color, line[i] >> 5 & 63);
 		}
 	}
 }

@@ -19,7 +19,7 @@ qml_object "$qml_runtime/eqml.c" "$qml_objs/eqml.o" -O2
 qml_object "$src/../qml-qt-tests/device/mousearea.c" "$qml_objs/app.o" \
     -DSCENE_SYMBOL=eqml_spark -DSCENE_NAME="\"$qml_app\"" \
     -DSCENE_PROGRAM='"spark.h"' -I"$src"
-for unit in spark settings wifi device talk say status; do
+for unit in spark settings wifi device talk say status slots; do
 	qml_object "$src/$unit.c" "$qml_objs/$unit.o" -D_NETBSD_SOURCE
 done
 qml_object "$src/panel.c" "$qml_objs/panel.o" -O2 -D_NETBSD_SOURCE
@@ -31,4 +31,4 @@ qml_link "$qml_objs/app.o" "$qml_objs/spark.o" "$qml_objs/camera.o" \
     "$qml_objs/camera-picture.o" "$qml_objs/settings.o" "$qml_objs/wifi.o" \
     "$qml_objs/device.o" "$qml_objs/panel.o" "$qml_objs/kit.o" \
     "$qml_objs/talk.o" "$qml_objs/jpeg.o" "$qml_objs/say.o" \
-    "$qml_objs/status.o"
+    "$qml_objs/status.o" "$qml_objs/slots.o"

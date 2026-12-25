@@ -57,6 +57,10 @@ program_stop(void)
 }
 #endif
 
+#ifndef PROGRAM_FILES
+#define PROGRAM_FILES 1	/* for program_wait() */
+#endif
+
 #ifndef PROGRAM_POINTER
 /* A program can define PROGRAM_POINTER and this function to get each touch
  * first. If it returns 1, the scene and the log do not get the touch. */
@@ -189,7 +193,7 @@ main(int argc, char **argv)
 	struct sigaction sa, old;
 	struct eqml_wsmouse_event events[16];
 	uint16_t line[DISPLAY_WIDTH];
-	struct pollfd pfds[2], *const pfd = &pfds[0];
+	struct pollfd pfds[1 + PROGRAM_FILES], *const pfd = &pfds[0];
 	uint64_t now;
 	int timeout, wait, status = 1, ready, count, changed, result;
 	int trace_frames = 0;
@@ -276,12 +280,13 @@ main(int argc, char **argv)
 			goto out;
 		}
 		timeout = eqml_ui_timeout(ui, now);
-		pfds[1] = (struct pollfd){ .fd = -1, .events = POLLIN };
+		for (int i = 1; i <= PROGRAM_FILES; i++)
+			pfds[i] = (struct pollfd){ .fd = -1, .events = POLLIN };
 		wait = program_wait(&pfds[1], now);
 		if (wait >= 0 && (timeout < 0 || wait < timeout))
 			timeout = wait;
 		pfd->revents = 0;
-		ready = poll(pfds, 2, timeout);
+		ready = poll(pfds, 1 + PROGRAM_FILES, timeout);
 		if (ready == -1) {
 			if (errno == EINTR)
 				continue;

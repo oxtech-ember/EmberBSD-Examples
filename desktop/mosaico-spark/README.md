@@ -3,60 +3,74 @@
 [Spark](https://github.com/oxtech-ember/EmberBSD-Spark) as a companion, for the
 480 × 480 panel of ESP-Mosaico. The texts on the screen are in Russian.
 
-**Real:** the conversation about the device (see [The real Spark](#the-real-spark)),
-the pages, the touches, the motion, the live picture of the camera and the
-settings of the device.
-**From a script in `spark.c`:** the modules in the right slot, the vehicle data,
-the knowledge base and the repair scenario. A label on the main page then says
-that this is a mock-up. Without the files of Spark all conversations come from
-the script.
-
 ## The idea
 
 - **The ring is Spark.** It is one character in all states: it looks, listens,
-  works and is happy with a result. It looks at the thing that it uses.
-- **The edges of the screen are the slots of the case.** The camera is on the
-  left. A module in the right slot comes in from the right edge. A new module
-  gives Spark a new sense and new tools, not a new program.
+  thinks and speaks.
+- **The edges of the screen are the slots of the case.** The left tab is the
+  connector H2, and the right one is H1. Each shows the module in its slot.
 - **Speak or show.** The two inputs are the voice and the camera. The user does
   not type.
-- **The work is visible.** Each step names its source: a module or the
-  knowledge base (a Spark worktree).
-- **A code is a symptom, not a cause.** Spark says what it suspects and why,
-  asks for a test, and measures again.
-- **Spark reads by itself, but changes something only with permission.** The
-  user must hold the button to erase the codes.
-- **A solved case goes into the knowledge base**, so that the next one is
-  shorter.
+- **The work is visible.** The page names each reading and what the network does.
+- **Spark reads by itself, but changes something only with permission.**
 
-## The scenario
+## The connectors
 
-1. Touch the empty slot on the right and select OBD-II.
-2. Touch *Говорить* (Speak). Spark hears that the engine misfires.
-3. It reads the codes, looks at the cylinders and finds similar cases. The
-   button with the pulse shows the live data.
-4. Show the ignition coil to the camera and keep the picture.
-5. Exchange coils 2 and 3. Spark measures again: the fault moved with the coil.
-6. Hold the button to erase the codes, or select *Не сейчас* (Not now).
+Each side has a tab for the thing that is in its slot, or a plus:
 
-Without the OBD-II module, Spark asks for it. The multimeter and the UART and
-I²C module only show how a module arrives. The camera tab on the left opens the
-camera at any time.
+- **Touch the plus** to select an interface. Its page has a warning, a plan of
+  the wires, notes, and what the system can do with it now. *Подключил*
+  (connected) puts it in the tab.
+- **Touch the tab** to use it. For the camera this opens the camera; other
+  interfaces show their page.
+- **Hold the tab** for 0.8 s to release the slot.
+
+A green name in a tab means that the system can use the interface, and for a
+module that it is there. The choice stays in the settings file.
+
+`slots.c` has the contacts of ESP-Mosaico V1.2 from the
+[user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp-mosaico/user_guide.html).
+The plans show the side of the case as the user sees it. The odd contacts are
+near the screen, and the connector at the left stands on its head: its power is
+at the bottom.
+
+- **Connect with the power off.** The
+  [safety rules](https://mosaico.espressif.com/guide/safety/) require this for
+  each module. The camera module permits an insertion with the power on, but
+  [not a removal](https://mosaico.espressif.com/guide/faq). The case has a
+  battery, so the user must press the power button: to remove the cable is not
+  enough.
+- **A module has a memory** at the I²C address 0x50 (left) or 0x51 (right) with
+  its type and name. The program reads it through `/dev/iic0` and `/dev/iic1`.
+  It cannot see wires.
+- Today the system uses the camera, I²C and UART. The digital and analog
+  contacts and the touch channels have no driver yet, and the pages say so.
+
+## The orange button
+
+It is on the top edge (GPIO7, `gpio-keys`, `/dev/wskbd0`). The page *Оранжевая
+кнопка* in the settings selects its job:
+
+- **a question:** press and speak, press again at the end;
+- **a picture:** the first press opens the camera, the second takes the picture,
+  and the third gives it to Spark.
+
+During an answer a press starts the next question. The button also wakes a dark
+panel.
 
 ## Settings
 
 Touch the gear on the main page.
 
-| Page | Real | Part of the mock-up |
-| --- | --- | --- |
-| Wi-Fi | scan, password, connection, address | |
-| Глаза и уши (eyes and ears) | the switches stop the camera and the microphone; the question before a recording leaves the device | |
-| Голос и характер (voice and character) | spoken answers, volume, humor | |
-| Разрешения (permissions) | the rule to erase codes changes the last step of the scenario | the other two rules |
-| Память (memory) | | all values |
-| Чем думает (mind) | model, key, network, clock | |
-| Экран (screen) | brightness, time until the panel is dark | |
-| Устройство (device) | version, time since start, battery voltage, restart | |
+| Page | Content |
+| --- | --- |
+| Wi-Fi | scan, password, connection, address |
+| Глаза и уши (eyes and ears) | the switches of the camera and the microphone; the question before a recording leaves the device |
+| Голос и характер (voice and character) | spoken answers, volume, humor |
+| Оранжевая кнопка (orange button) | a question or a picture |
+| Чем думает (mind) | model, key, network, clock |
+| Экран (screen) | brightness, time until the panel is dark |
+| Устройство (device) | version, time since start, battery, restart |
 
 The choices are in `/var/db/spark-ui.conf`. The first touch on a dark panel only
 turns it on. Brightness needs a kernel with `WSDISPLAYIO_PARAM_BRIGHTNESS` for
@@ -85,7 +99,7 @@ The host test runs `wifi.c` with a model of `wpa_supplicant`:
 python3 -B desktop/mosaico-spark/test-wifi.py
 ```
 
-## The real Spark
+## The questions
 
 *Говорить* (Speak) records a question, or the user touches one of two written
 questions. `talk.c` then starts one process for the question: `agent-lua` with
@@ -95,13 +109,12 @@ The model hears the recording, reads the device with the tools in
 brightness and the volume. The screen shows each reading. The memory for Spark is
 in use only during the question: about 1.8 MB.
 
-The camera tab on the left does the same for a picture: *Снять кадр* (take),
+The camera does the same for a picture. Its tab opens it, or the orange button: *Снять кадр* (take),
 *Беру этот* (use), then a spoken or written question. `jpeg.c` writes the frame
 that is on the screen as a 480 × 480 JPEG picture. The program closes the camera
 before it writes the file and starts the recording, because the buffers of the
 camera need 1.8 MB (`test-photo.py` checks this on the host). All questions until *Закрыть*
-(close) are about this picture. While a demo module is in the right slot, the
-camera is a part of the scenario and saves nothing.
+(close) are about this picture.
 
 **Status.** Above the ring are the local time (`/etc/localtime`), the charge of the battery, with a bolt while it
 charges, and the rates of the network: orange out, green in. During a question

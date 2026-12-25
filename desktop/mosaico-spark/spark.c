@@ -2,9 +2,8 @@
 /* Copyright (c) 2026 EmberBSD contributors. */
 
 /*
- * The mock-up of Spark. The pages, the camera, the touches, Wi-Fi and the
- * settings of the device are real. The modules, the voice, the vehicle data and
- * the answers come from this file.
+ * Spark, the companion on the screen of ESP-Mosaico: the main page, the camera
+ * and the orange button. talk.c has the questions, settings.c the lists.
  */
 
 #include <sys/types.h>
@@ -19,6 +18,7 @@
 #include "panel.h"
 #include "say.h"
 #include "settings.h"
+#include "slots.h"
 #include "spark.h"
 #include "status.h"
 #include "talk.h"
@@ -26,64 +26,37 @@
 
 #define N(name) eqml_spark_node_##name
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define SLOT_X 420		/* the right module in its slot */
 #define NEVER UINT64_MAX
 
-enum page { HOME, LISTEN, THINK, FINDING, LIVE, LOOK, SWAP, PROOF, PICK,
-	SETTINGS, ASK };
-enum module { NONE, OBD, METER, UART };
+#define SLOTS_MS 3000
+
+enum page { HOME, LOOK, SETTINGS, ASK };
 enum eyes { OPEN, HALF, SHUT, HAPPY };
-enum speech { HELLO, SAY_OBD, SAY_METER, SAY_UART, NEED, DONE, SAY_OFF, PHOTO,
-	DEAF };
-enum event { TALK, STOP_TALK, CANCEL, LOOK_AT, SLOT, PICK_OBD, PICK_METER,
-	PICK_UART, UNPLUG, CLOSE, SHOW_LIVE, SHOW_COIL, SHOT, RETAKE, USE,
-	SWAPPED, ERASE_DOWN, ERASE_UP, LATER, POKE, CONFIGURE };
+enum speech { HELLO, FREE, DEAF };
+enum event { TALK, TAP_LEFT, TAP_RIGHT, FREE_LEFT, FREE_RIGHT, CLOSE, SHOT, RETAKE, USE, POKE, CONFIGURE };
 
 /* In the order of enum event. */
-static const char *const signals[] = { "talk", "stopTalk", "cancel", "look",
-	"slot", "pickObd", "pickMeter", "pickUart", "unplug", "closePage",
-	"showLive", "showCoil", "shot", "retake", "use", "swapped", "eraseDown",
-	"eraseUp", "later", "poke", "settings" };
-static const size_t pages[] = { N(homePage), N(listenPage), N(thinkPage),
-	N(findingPage), N(livePage), N(lookPage), N(swapPage), N(proofPage),
-	N(pickPage), N(panelPage),
+static const char *const signals[] = { "talk", "tapLeft", "tapRight",
+	"freeLeft", "freeRight", "closePage", "shot", "retake", "use", "poke", "settings" };
+static const size_t pages[] = { N(homePage), N(lookPage), N(panelPage),
 	N(panelPage) };
 static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
-static const size_t speeches[] = { N(sayHello), N(sayObd), N(sayMeter),
-	N(sayUart), N(sayNeed), N(sayDone), N(sayOff), N(sayPhoto), N(sayDeaf) };
-static const size_t tabs[] = { N(tabNone), N(tabObd), N(tabMeter), N(tabUart) };
-static const size_t words[] = { N(word0), N(word1), N(word2) };
-static const size_t steps[2][3] = { { N(step0), N(step1), N(step2) },
-	{ N(again0), N(again1), N(again1) } };
-static const size_t step_count[2] = { 3, 2 };
-static const size_t now_marks[] = { N(now0), N(now1), N(now2) };
-static const size_t ok_marks[] = { N(ok0), N(ok1), N(ok2) };
-static const size_t bars[] = { N(bar0), N(bar1), N(bar2), N(bar3) };
-static const size_t digits[3][10] = {
-	{ N(digit0v0), N(digit0v1), N(digit0v2), N(digit0v3), N(digit0v4),
-	    N(digit0v5), N(digit0v6), N(digit0v7), N(digit0v8), N(digit0v9) },
-	{ N(digit1v0), N(digit1v1), N(digit1v2), N(digit1v3), N(digit1v4),
-	    N(digit1v5), N(digit1v6), N(digit1v7), N(digit1v8), N(digit1v9) },
-	{ N(digit2v0), N(digit2v1), N(digit2v2), N(digit2v3), N(digit2v4),
-	    N(digit2v5), N(digit2v6), N(digit2v7), N(digit2v8), N(digit2v9) }
-};
 
 static struct {
 	struct eqml_ui *ui;
 	enum page page;
-	enum module module;
 	enum event queue[8];
 	unsigned int queued;
 	int error;
-	unsigned int ring, blink, step, again, coil;
+	unsigned int ring, blink;
 	uint32_t noise;
 	uint64_t now;
-	uint64_t ring_at, blink_at, step_at, live_at, slot_at, erase_at, wifi_at, touched_at;
-	int asleep, waking, real;
+	uint64_t ring_at, blink_at, slots_at, wifi_at, touched_at;
+	int asleep, waking, real, button;
 	enum mood mood;
-} spark;
+} spark = { .button = -1 };
 
 /* The UI functions fail only without memory or for a wrong node. The program
  * then stops at the end of the current step. */
@@ -137,8 +110,9 @@ set_eyes(enum eyes e, uint32_t ms)
 static void
 say(enum speech what)
 {
+	static const size_t speeches[] = { N(sayHello), N(sayFree), N(sayDeaf) };
+
 	one_of(speeches, COUNT(speeches), what);
-	visible(N(savedNote), what == DONE && settings.learn);
 	move(N(speech), EQML_AXIS_Y, 16, 0, EQML_LINEAR);
 	move(N(speech), EQML_AXIS_Y, 0, 340, EQML_OUT_CUBIC);
 }
@@ -146,23 +120,20 @@ say(enum speech what)
 static void
 go(enum page page)
 {
-	const int with_ring = page == HOME || page == LISTEN || page == THINK ||
-	    page == ASK;
+	const int with_ring = page == HOME || page == ASK;
 
 	if (spark.page == LOOK && page != LOOK)
 		camera_show(0);
 	spark.page = page;
-	spark.step_at = spark.live_at = spark.erase_at = NEVER;
 	for (size_t i = 0; i < COUNT(pages); i++)
 		if (pages[i] != pages[page])
 			visible(pages[i], 0);
 	visible(pages[page], 1);
 	visible(N(stage), with_ring);
-	visible(N(eraseItem), settings.erase_rule != 2);
 	visible(N(slots), with_ring);
-	visible(N(wave), page == LISTEN);
+	visible(N(wave), 0);
 	visible(N(waveStill), 0);
-	visible(N(face), page != LISTEN);
+	visible(N(face), 1);
 	if (with_ring) {
 		spark.ring_at = spark.now;
 		gaze(0, 0);
@@ -175,129 +146,57 @@ go(enum page page)
 }
 
 static void
-listen(void)
+settle(void)
 {
-	size_t i;
-
-	go(LISTEN);
-	for (i = 0; i < COUNT(words); i++)
-		visible(words[i], 0);
-	visible(N(listenHint), 1);
-	spark.step = 0;
-	spark.step_at = spark.now + 1300;
-}
-
-static void
-think(unsigned int again)
-{
-	size_t i;
-
-	go(THINK);
-	spark.again = again;
-	visible(N(thinkTitle), !again);
-	visible(N(thinkAgain), again != 0);
-	for (i = 0; i < 3; i++) {
-		visible(steps[0][i], 0);
-		visible(steps[1][i], 0);
-		visible(now_marks[i], 0);
-		visible(ok_marks[i], 0);
-	}
-	spark.step = 0;
-	spark.step_at = spark.now + 500;
-}
-
-static void
-heard(void)
-{
-	if (spark.module == OBD) {
-		think(0);
-		return;
-	}
 	go(HOME);
-	say(NEED);
-	gaze(12, 2);
+	say(HELLO);
 }
 
-/* The tools show what Spark uses: the module moves in its slot. */
 static void
-think_step(void)
+configure(enum settings_page page)
 {
-	const unsigned int count = (unsigned int)step_count[spark.again];
+	if (settings_open(page, spark.now) == -1)
+		return;
+	if (panel_from(spark.ui, 0) == -1)
+		spark.error = 1;
+	go(SETTINGS);
+}
 
-	if (spark.step > count) {
-		go(spark.again ? PROOF : FINDING);
+static void
+deaf(void)
+{
+	settle();
+	say(DEAF);
+	set_eyes(SHUT, 1200);
+}
+
+static void
+look(void)
+{
+	if (!settings.camera) {
+		deaf();
 		return;
 	}
-	if (spark.step > 0) {
-		visible(now_marks[spark.step - 1], 0);
-		visible(ok_marks[spark.step - 1], 1);
-	}
-	if (spark.step == count) {
-		move(N(rightSlot), EQML_AXIS_X, SLOT_X, 200, EQML_OUT_CUBIC);
-		gaze(0, 0);
-		spark.step++;
-		spark.step_at = spark.now + 700;
+	/* The user has not said that there is a camera. */
+	if (settings.slots[SIDE_LEFT] != PORT_CAMERA) {
+		configure(SETTINGS_LEFT);
 		return;
 	}
-	visible(steps[spark.again][spark.step], 1);
-	visible(now_marks[spark.step], 1);
-	if (spark.step + 1 < count) {
-		gaze(12, 0);
-		move(N(rightSlot), EQML_AXIS_X, SLOT_X - 8, 240, EQML_OUT_BACK);
-	} else {
-		/* The knowledge base is not in a slot: Spark looks up. */
-		gaze(-4, -12);
-		move(N(rightSlot), EQML_AXIS_X, SLOT_X, 240, EQML_OUT_CUBIC);
-	}
-	spark.step++;
-	spark.step_at = spark.now + 1500;
-}
-
-static void
-listen_step(void)
-{
-	if (spark.step == COUNT(words)) {
-		heard();
-		return;
-	}
-	visible(N(listenHint), 0);
-	visible(words[spark.step], 1);
-	spark.step_at = spark.now + (spark.step == 2 ? 1500 : 650);
-	spark.step++;
-}
-
-/* An engine at idle speed. The third cylinder loses strokes. */
-static void
-live_step(void)
-{
-	const unsigned int lost = random_below(3) == 0;
-	const unsigned int rpm = 758 + random_below(24) - lost * 47;
-	size_t i;
-
-	one_of(digits[0], 10, rpm / 100);
-	one_of(digits[1], 10, rpm / 10 % 10);
-	one_of(digits[2], 10, rpm % 10);
-	for (i = 0; i < COUNT(bars); i++)
-		move(bars[i], EQML_AXIS_Y, 246 + (int32_t)random_below(9) +
-		    (i == 2 ? 22 + (int32_t)lost * 52 : 0), 200, EQML_IN_OUT_SINE);
-	spark.live_at = spark.now + 240;
-}
-
-static void
-look(int coil)
-{
 	go(LOOK);
-	spark.coil = coil != 0;
-	visible(N(aimCoil), coil);
-	visible(N(aimAny), !coil);
 	visible(N(aimButtons), 1);
 	visible(N(useButtons), 0);
 	camera_show(1);
 }
 
 static void
-ask_real(int photo)
+ask(int photo)
 {
+	/* Without a key there is nobody to ask: show where it goes. */
+	if (!spark.real) {
+		talk_drop_photo();
+		configure(SETTINGS_MIND);
+		return;
+	}
 	/* The recording and the page need the memory of the camera. */
 	if (photo)
 		camera_finish();
@@ -313,134 +212,77 @@ ask_real(int photo)
 	spark.mood = MOOD_CALM;
 }
 
+/* Show at the sides what the user connected. The color of the name tells if the
+ * system sees the module or can use the interface. */
 static void
-take_photo(void)
+look_at_slots(void)
 {
-	talk_drop_photo();
-	if (spark.coil) {
-		go(SWAP);
-		return;
+	char name[33];
+
+	for (int i = 0; i < 2; i++) {
+		const enum side side = i == 0 ? SIDE_LEFT : SIDE_RIGHT;
+		const int port = settings.slots[side];
+		const enum module module = port == PORT_CAMERA ||
+		    port == PORT_MODULE ? slot_module(side, name,
+		    sizeof(name)) : MODULE_NONE;
+
+		if (status_slot(spark.ui, side, port, port_live(port,
+		    module)) == -1)
+			spark.error = 1;
 	}
-	go(HOME);
-	say(PHOTO);
-	set_eyes(HAPPY, 1200);
+	spark.slots_at = spark.now + SLOTS_MS;
 }
 
+/* A long touch: the tab goes out of the screen, and the plus comes back. */
 static void
-plug(enum module module)
+release(enum side side)
 {
-	go(HOME);
-	spark.module = module;
-	one_of(tabs, COUNT(tabs), module);
-	/* The module comes from the side of its real connector. */
-	move(N(rightSlot), EQML_AXIS_X, 480, 0, EQML_LINEAR);
-	move(N(rightSlot), EQML_AXIS_X, SLOT_X, 560, EQML_OUT_BACK);
-	say(module == OBD ? SAY_OBD : module == METER ? SAY_METER : SAY_UART);
-	gaze(12, 0);
-	set_eyes(HAPPY, 1300);
-}
+	const size_t tab = side == SIDE_LEFT ? N(leftSlot) : N(rightSlot);
 
-static void
-unplug(void)
-{
-	go(HOME);
-	spark.module = NONE;
-	say(SAY_OFF);
-	gaze(12, 0);
-	move(N(rightSlot), EQML_AXIS_X, 480, 260, EQML_IN_CUBIC);
-	spark.slot_at = spark.now + 300;
-}
-
-static void
-finish(void)
-{
-	go(HOME);
-	say(DONE);
-	set_eyes(HAPPY, 3000);
+	if (settings.slots[side] == PORT_NONE)
+		return;
+	settings_attach(side, PORT_NONE);
+	look_at_slots();
+	move(tab, EQML_AXIS_X, side == SIDE_LEFT ? -72 : 480, 0, EQML_LINEAR);
+	move(tab, EQML_AXIS_X, side == SIDE_LEFT ? -12 : 420, 420,
+	    EQML_OUT_BACK);
+	gaze(side == SIDE_LEFT ? -12 : 12, 0);
+	say(FREE);
 }
 
 static void
 handle(enum event event)
 {
-	uint32_t hold;
-
 	switch (event) {
 	case TALK:
+		if (spark.page == HOME)
+			ask(0);
+		break;
+	case TAP_LEFT:
+	case TAP_RIGHT:
 		if (spark.page != HOME)
 			break;
-		if (spark.real && spark.module == NONE) {
-			ask_real(0);
-			break;
-		}
-		if (settings.microphone) {
-			listen();
-		} else {
-			say(DEAF);
-			set_eyes(SHUT, 1200);
-		}
+		if (event == TAP_LEFT &&
+		    settings.slots[SIDE_LEFT] == PORT_CAMERA)
+			look();
+		else
+			configure(event == TAP_LEFT ? SETTINGS_LEFT :
+			    SETTINGS_RIGHT);
 		break;
-	case STOP_TALK:
-		heard();
-		break;
-	case CANCEL:
-		go(HOME);
-		say(HELLO);
-		break;
-	case LOOK_AT:
-		if (spark.page != HOME)
-			break;
-		if (settings.camera) {
-			look(0);
-		} else {
-			say(DEAF);
-			set_eyes(SHUT, 1200);
-		}
-		break;
-	case SLOT:
-		if (spark.page != HOME)
-			break;
-		go(PICK);
-		visible(N(unplugRow), spark.module != NONE);
-		break;
-	case PICK_OBD:
-		plug(OBD);
-		break;
-	case PICK_METER:
-		plug(METER);
-		break;
-	case PICK_UART:
-		plug(UART);
-		break;
-	case UNPLUG:
-		unplug();
+	case FREE_LEFT:
+	case FREE_RIGHT:
+		if (spark.page == HOME)
+			release(event == FREE_LEFT ? SIDE_LEFT : SIDE_RIGHT);
 		break;
 	case CLOSE:
 		talk_drop_photo();
-		go(spark.page == LIVE || (spark.page == LOOK && spark.coil) ?
-		    FINDING : HOME);
-		break;
-	case SHOW_LIVE:
-		go(LIVE);
-		live_step();
-		break;
-	case SHOW_COIL:
-		/* Without its eyes Spark goes directly to the test. */
-		if (settings.camera)
-			look(1);
-		else
-			go(SWAP);
+		settle();
 		break;
 	case SHOT:
 		if (camera_state() == CAMERA_FAILED) {
-			/* The scenario continues without a camera. */
-			if (spark.real && spark.module == NONE)
-				go(HOME);
-			else
-				take_photo();
+			settle();
 		} else if (camera_state() == CAMERA_LIVE) {
-			/* Only the real Spark needs the file. */
-			camera_shoot(spark.real && spark.module == NONE ?
-			    talk_new_photo() : NULL);
+			camera_shoot(talk_new_photo());
 			visible(N(aimButtons), 0);
 			visible(N(useButtons), 1);
 		}
@@ -452,43 +294,44 @@ handle(enum event event)
 		visible(N(useButtons), 0);
 		break;
 	case USE:
-		if (camera_state() == CAMERA_SHOOTS)
-			break;
-		if (spark.real && spark.module == NONE && !spark.coil)
-			ask_real(1);
-		else
-			take_photo();
-		break;
-	case SWAPPED:
-		think(1);
-		break;
-	case ERASE_DOWN:
-		/* With the rule "self" a short touch is enough. */
-		hold = settings.erase_rule == 0 ? 60 : 1300;
-		move(N(eraseLine), EQML_AXIS_X, 0, hold, EQML_LINEAR);
-		spark.erase_at = spark.now + hold;
-		break;
-	case ERASE_UP:
-		if (spark.erase_at != NEVER)
-			move(N(eraseLine), EQML_AXIS_X, -480, 220,
-			    EQML_OUT_CUBIC);
-		spark.erase_at = NEVER;
-		break;
-	case LATER:
-		finish();
+		if (camera_state() == CAMERA_HELD)
+			ask(1);
 		break;
 	case CONFIGURE:
-		if (spark.page != HOME)
-			break;
-		if (settings_open(spark.now) == -1)
-			break;
-		if (panel_from(spark.ui, 0) == -1)
-			spark.error = 1;
-		go(SETTINGS);
+		if (spark.page == HOME)
+			configure(SETTINGS_MENU);
 		break;
 	case POKE:
 		if (spark.page == HOME)
 			set_eyes(HAPPY, 900);
+		break;
+	}
+}
+
+/* The orange button does the next step of its job on each page. */
+static void
+press(void)
+{
+	spark.touched_at = spark.now;
+	if (spark.asleep) {
+		spark.asleep = 0;
+		(void)device_brightness(settings.brightness);
+	}
+	switch (spark.page) {
+	case ASK:
+		talk_press(spark.now);
+		break;
+	case LOOK:
+		handle(camera_state() == CAMERA_HELD ? USE : SHOT);
+		break;
+	case SETTINGS:
+		settings_close(spark.ui);
+		/* FALLTHROUGH */
+	case HOME:
+		if (settings.button)
+			look();
+		else
+			ask(0);
 		break;
 	}
 }
@@ -534,9 +377,8 @@ ring_step(void)
 	one_of(rings, COUNT(rings), spark.ring);
 	/* Nobody sees the motion while the screen is dark. */
 	spark.ring_at = spark.asleep ? spark.now + 2000 :
-	    spark.now + (spark.page == THINK || (spark.page == ASK &&
-	    spark.mood == MOOD_THINKS) ? 60 :
-	    spark.page == LISTEN ? 100 : 180);
+	    spark.now + (spark.page == ASK && spark.mood == MOOD_THINKS ? 60 :
+	    180);
 }
 
 static void
@@ -596,7 +438,7 @@ sleep_step(void)
 
 	if (spark.asleep || limit == 0 || spark.now < spark.touched_at + limit)
 		return;
-	if (spark.page == LISTEN || spark.page == THINK || spark.page == LOOK ||
+	if (spark.page == LOOK ||
 	    (spark.page == ASK && (spark.mood == MOOD_LISTENS ||
 	    spark.mood == MOOD_SPEAKS || spark.mood == MOOD_WAITS ||
 	    spark.mood == MOOD_THINKS))) {
@@ -611,8 +453,7 @@ sleep_step(void)
 static int
 status_shows(void)
 {
-	return !spark.asleep && (spark.page == HOME || spark.page == LISTEN ||
-	    spark.page == THINK || spark.page == ASK);
+	return !spark.asleep && (spark.page == HOME || spark.page == ASK);
 }
 
 /* The runner gives each touch here first. Return 1 to keep it. */
@@ -633,8 +474,7 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 	}
 	if (spark.page == ASK) {
 		if (talk_pointer(phase, x, y, now)) {
-			go(HOME);
-			say(HELLO);
+			settle();
 			talk_close(spark.ui);
 		}
 		return 1;
@@ -642,10 +482,9 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 	if (spark.page != SETTINGS)
 		return 0;
 	if (settings_pointer(phase, x, y, now)) {
-		go(HOME);
+		settle();
 		show_wifi();
-		say(spark.module == NONE ? HELLO : spark.module == OBD ?
-		    SAY_OBD : spark.module == METER ? SAY_METER : SAY_UART);
+		look_at_slots();
 		settings_close(spark.ui);
 	}
 	return 1;
@@ -663,7 +502,7 @@ program_start(struct eqml_ui *ui)
 	spark.ui = ui;
 	spark.noise = 20261223;
 	spark.ring_at = spark.blink_at = 0;
-	spark.step_at = spark.live_at = spark.slot_at = spark.erase_at = NEVER;
+	spark.button = device_button();
 	/* A password can be in the memory, so write no core file. */
 	(void)setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
 	/* Spark can end before it reads all of its input. */
@@ -676,17 +515,19 @@ program_start(struct eqml_ui *ui)
 int
 program_wait(struct pollfd *pfd, uint64_t now)
 {
-	const uint64_t due[] = { spark.ring_at, spark.blink_at, spark.step_at,
-	    spark.live_at, spark.slot_at, spark.erase_at,
+	const uint64_t due[] = { spark.ring_at, spark.blink_at,
+	    spark.page == HOME && !spark.asleep ? spark.slots_at : NEVER,
 	    /* The settings look at the network by themselves. */
 	    spark.page == SETTINGS || spark.page == ASK ? NEVER :
 	    spark.wifi_at,
 	    spark.asleep || settings_sleep_ms() == 0 ? NEVER :
 	    spark.touched_at + settings_sleep_ms() };
-	int timeout = camera_wait(pfd, now);
+	int timeout = camera_wait(&pfd[0], now);
 	int other = spark.page == SETTINGS ? settings_wait(now) :
-	    spark.page == ASK ? talk_wait(pfd, now) : wifi_wait(now);
+	    spark.page == ASK ? talk_wait(&pfd[0], now) : wifi_wait(now);
 	size_t i;
+
+	pfd[1].fd = spark.button;
 
 	if (timeout < 0 || (other >= 0 && other < timeout))
 		timeout = other;
@@ -726,6 +567,11 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	}
 	if (spark.touched_at == 0)
 		spark.touched_at = now;
+	if (pfd[1].revents != 0 && spark.button != -1) {
+		if (device_button_pressed(spark.button))
+			press();
+		changed = 1;
+	}
 	if (spark.page == SETTINGS) {
 		const int drawn = settings_work(ui, now);
 
@@ -751,27 +597,8 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	for (i = 0; i < spark.queued; i++)
 		handle(spark.queue[i]);
 	spark.queued = 0;
-	if (now >= spark.erase_at) {
-		spark.erase_at = NEVER;
-		move(N(eraseLine), EQML_AXIS_X, -480, 0, EQML_LINEAR);
-		finish();
-		changed = 1;
-	}
-	if (now >= spark.slot_at) {
-		spark.slot_at = NEVER;
-		one_of(tabs, COUNT(tabs), spark.module);
-		move(N(rightSlot), EQML_AXIS_X, SLOT_X, 300, EQML_OUT_CUBIC);
-		changed = 1;
-	}
-	if (now >= spark.step_at) {
-		if (spark.page == LISTEN)
-			listen_step();
-		else
-			think_step();
-		changed = 1;
-	}
-	if (now >= spark.live_at) {
-		live_step();
+	if (spark.page == HOME && !spark.asleep && now >= spark.slots_at) {
+		look_at_slots();
 		changed = 1;
 	}
 	if (now >= spark.blink_at) {

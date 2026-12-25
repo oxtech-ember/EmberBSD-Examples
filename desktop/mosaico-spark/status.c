@@ -21,6 +21,8 @@
 #define CLOCK_HEIGHT 26
 #define POWER_WIDTH 90
 #define POWER_HEIGHT 26
+#define SLOT_WIDTH 56
+#define SLOT_HEIGHT 64
 #define TRAFFIC_WIDTH 130
 #define TRAFFIC_HEIGHT 24
 
@@ -185,15 +187,51 @@ draw_traffic(void)
 		}
 	}
 	for (int i = 1; i >= 0; i--) {
+		if (rates[i] == 0)
+			continue;
 		x -= widths[i];
-		if (rates[i] != 0)
-			panel_label(traffic_pixels, TRAFFIC_WIDTH,
-			    TRAFFIC_HEIGHT, x + 3, 0, text[i], CREAM);
+		panel_label(traffic_pixels, TRAFFIC_WIDTH, TRAFFIC_HEIGHT,
+		    x + 3, 0, text[i], CREAM);
 		x -= 11;
 		shape(traffic_pixels, TRAFFIC_WIDTH, x, 5, 10, 13, arrows[i], 7,
-		    rates[i] == 0 ? CARD_ON : i == 0 ? ORANGE : MINT);
+		    i == 0 ? ORANGE : MINT);
 		x -= 7;
 	}
+}
+
+int
+status_slot(struct eqml_ui *ui, enum side side, int port, int live)
+{
+	static uint16_t pixels[2][SLOT_WIDTH * SLOT_HEIGHT];
+	static const struct eqml_bitmap pictures[2] = {
+		{ .width = SLOT_WIDTH, .height = SLOT_HEIGHT,
+		    .pixels = pixels[0], .pixel_count = SLOT_WIDTH * SLOT_HEIGHT },
+		{ .width = SLOT_WIDTH, .height = SLOT_HEIGHT,
+		    .pixels = pixels[1], .pixel_count = SLOT_WIDTH * SLOT_HEIGHT }
+	};
+	static const size_t nodes[2][3] = {
+		{ eqml_spark_node_leftEmpty, eqml_spark_node_leftUsed,
+		    eqml_spark_node_leftPicture },
+		{ eqml_spark_node_rightEmpty, eqml_spark_node_rightUsed,
+		    eqml_spark_node_rightPicture }
+	};
+	uint16_t *p = pixels[side];
+
+	if (port != PORT_NONE) {
+		const char *tag = port_tag(port);
+
+		fill(p, SLOT_WIDTH, 0, 0, SLOT_WIDTH, SLOT_HEIGHT, CARD);
+		panel_sign(p, SLOT_WIDTH, (SLOT_WIDTH - 28) / 2, 2,
+		    port_icon(port), CREAM);
+		panel_label(p, SLOT_WIDTH, SLOT_HEIGHT, (SLOT_WIDTH -
+		    panel_text_width(SMALL, tag)) / 2, 38, tag,
+		    live ? MINT : MUTED);
+	}
+	if (eqml_ui_set_visible(ui, nodes[side][0], port == PORT_NONE) == -1 ||
+	    eqml_ui_set_visible(ui, nodes[side][1], port != PORT_NONE) == -1)
+		return -1;
+	return port == PORT_NONE ? 0 : eqml_ui_set_bitmap(ui, nodes[side][2],
+	    &pictures[side]);
 }
 
 int

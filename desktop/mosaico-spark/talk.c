@@ -833,6 +833,16 @@ act(const struct zone *z, uint64_t now)
 	}
 }
 
+void
+talk_press(uint64_t now)
+{
+	const struct zone z = { .action = t.state == CONFIRM ? SEND :
+	    t.state == ANSWERED || (t.state == ASKING && t.microphone == -1) ?
+	    AGAIN : t.state == ASKING ? FINISH : NONE };
+
+	act(&z, now);
+}
+
 int
 talk_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
 {

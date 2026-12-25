@@ -185,6 +185,25 @@ device_restart(void)
 }
 
 int
+device_button(void)
+{
+	return open("/dev/wskbd0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
+int
+device_button_pressed(int fd)
+{
+	struct wscons_event events[8];
+	ssize_t length;
+	int pressed = 0;
+
+	while ((length = read(fd, events, sizeof(events))) > 0)
+		for (size_t i = 0; i < (size_t)length / sizeof(events[0]); i++)
+			pressed |= events[i].type == WSCONS_EVENT_KEY_DOWN;
+	return pressed;
+}
+
+int
 device_microphone(int rate)
 {
 	struct audio_info info;

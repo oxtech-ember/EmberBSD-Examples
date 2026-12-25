@@ -29,10 +29,11 @@
 #define NEVER UINT64_MAX
 #define SLIP 24			/* a finger moves so much in a touch: 2 mm */
 
-enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, RULES, MEMORY, MIND,
-	SCREEN, DEVICE };
+enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, BUTTON, MIND, SCREEN,
+	DEVICE, SLOT, PORT };
 enum action { NONE, BACK, OPEN, NETWORK, KEY, SHIFT, SYMBOLS, ERASE, SPACE,
-	REVEAL, ENTER, TOGGLE, SLIDE, CHOOSE, REMEMBER, AGAIN, RESTART, NOTHING };
+	REVEAL, ENTER, TOGGLE, SLIDE, CHOOSE, REMEMBER, AGAIN, RESTART, CONNECT, ATTACH,
+	NOTHING };
 
 struct zone {
 	int x, y, width, height;
@@ -42,8 +43,8 @@ struct zone {
 };
 
 struct settings settings = { .camera = 1, .microphone = 1, .ask_outside = 1,
-    .aloud = 1, .volume = 67, .humor = 40, .read_rule = 0, .erase_rule = 1,
-    .power_rule = 1, .learn = 1, .brightness = 100, .sleep = 2 };
+    .aloud = 1, .volume = 67, .humor = 40, .brightness = 100, .sleep = 2,
+    .slots = { PORT_CAMERA, PORT_NONE } };
 static const struct {
 	const char *name;
 	int *value;
@@ -54,10 +55,9 @@ static const struct {
 	{ "ask-outside", &settings.ask_outside, 1 },
 	{ "aloud", &settings.aloud, 1 }, { "volume", &settings.volume, 100 },
 	{ "humor", &settings.humor, 100 },
-	{ "read-rule", &settings.read_rule, 2 },
-	{ "erase-rule", &settings.erase_rule, 2 },
-	{ "power-rule", &settings.power_rule, 2 },
-	{ "learn", &settings.learn, 1 },
+	{ "button", &settings.button, 1 },
+	{ "left", &settings.slots[SIDE_LEFT], PORT_LAST },
+	{ "right", &settings.slots[SIDE_RIGHT], PORT_LAST },
 	{ "brightness", &settings.brightness, 100 },
 	{ "sleep", &settings.sleep, 3 }
 };
@@ -80,6 +80,10 @@ static struct {
 	int shift, symbols, reveal;
 	struct power power;
 	int no_brightness, remembered, ready;
+	enum side side;		/* of the pages about a connector */
+	int port;
+	enum module module;
+	char module_name[33];
 	int leave;
 } s = { .pressed = -1, .glide_at = NEVER, .redraw_at = NEVER,
     .restart_at = NEVER };
@@ -144,6 +148,13 @@ settings_change(const char *name, int value)
 	*target = value;
 	save();
 	return 0;
+}
+
+void
+settings_attach(enum side side, int port)
+{
+	settings.slots[side] = port;
+	save();
 }
 
 uint64_t
@@ -344,8 +355,8 @@ draw_menu(void)
 	(void)snprintf(text, sizeof(text), "%s · юмор %d %%", settings.aloud ?
 	    "Отвечает вслух" : "Отвечает текстом", settings.humor);
 	menu_row(&y, ICON_SPEAKER, "Голос и характер", text, VOICE);
-	menu_row(&y, ICON_SHIELD, "Разрешения", "Что Spark делает сам", RULES);
-	menu_row(&y, ICON_BOOK, "Память", "Worktree · 6 случаев", MEMORY);
+	menu_row(&y, ICON_BUTTON, "Оранжевая кнопка", settings.button ?
+	    "Делает снимок" : "Слушает вопрос", BUTTON);
 	talk_model(text, sizeof(text));
 	menu_row(&y, ICON_MIND, "Чем думает", !s.ready ? "Нужен ключ модели" :
 	    text, MIND);
@@ -565,38 +576,6 @@ draw_senses(void)
 }
 
 static void
-draw_rules(void)
-{
-	static const char *const rules[] = { "Сам", "Спросить", "Никогда" };
-	int y = begin(TITLE("Разрешения"));
-
-	choice(&y, "Читать показания", rules, 3, &settings.read_rule);
-	choice(&y, "Стирать коды, менять настройки", rules, 3,
-	    &settings.erase_rule);
-	choice(&y, "Включать питание и реле", rules, 3, &settings.power_rule);
-	note(&y, "Правила общие для всех модулей.\n"
-	    "Новый модуль их не расширяет.");
-	end(y);
-}
-
-static void
-draw_memory(void)
-{
-	int y = begin(TITLE("Память"));
-
-	toggle(&y, "Учиться на случаях", settings.learn ?
-	    "Итог ремонта идёт в базу" : "Ничего не записываю",
-	    &settings.learn);
-	fact(&y, "Рабочая папка", "Гараж");
-	fact(&y, "Случаев", "6");
-	fact(&y, "Последний", "Катушка, цилиндр 3");
-	fact(&y, "Ждёт отправки", "1");
-	y += 12;
-	note(&y, "Макет: база Worktree пока\nне подключена.");
-	end(y);
-}
-
-static void
 draw_mind(void)
 {
 	char text[64], server[64];
@@ -662,11 +641,74 @@ draw_device(void)
 }
 
 static void
+draw_button(void)
+{
+	static const char *const names[] = { "Вопрос голосом", "Снимок" };
+	int y = slot_draw_button(begin(TITLE("Оранжевая кнопка")));
+
+	choice(&y, "Одно нажатие", names, 2, &settings.button);
+	note(&y, settings.button ?
+	    "Первое нажатие открывает камеру, второе\n"
+	    "снимает, третье отправляет кадр Spark." :
+	    "Нажми и говори. Ещё раз — вопрос закончен.\n"
+	    "Во время ответа — новый вопрос.");
+	end(y);
+}
+
+static void
+draw_slot(void)
+{
+	int y = begin(s.side == SIDE_LEFT ? TITLE("Левый разъём") :
+	    TITLE("Правый разъём"));
+
+	if (s.module != MODULE_NONE) {
+		panel_round(LEFT, y, WIDE, 76, 18, CARD);
+		panel_icon(ICON_CHECK, 46, y + 24, MINT);
+		panel_text(BOLD, 92, y + 14, 340, s.module == MODULE_CAMERA ?
+		    "Вижу модуль камеры" : "Вижу модуль", CREAM);
+		panel_text(SMALL, 92, y + 42, 340, s.module_name[0] != '\0' ?
+		    s.module_name : "Кто это, я не знаю", MUTED);
+		y += 86;
+	}
+	panel_text(SMALL, LEFT, y + 6, WIDE, "Что подключим?", MUTED);
+	y += 38;
+	for (size_t i = 0; slot_port(s.side, i) != PORT_NONE; i++) {
+		const int port = slot_port(s.side, i);
+
+		menu_row(&y, port_icon(port), port_name(port), port_use(port),
+		    PORT);
+		/* The row opens the page of this interface. */
+		s.zones[s.zone_count - 1].action = CONNECT;
+		s.zones[s.zone_count - 1].value = port;
+	}
+	end(y);
+}
+
+static void
+draw_port(void)
+{
+	const int used = settings.slots[s.side] == s.port;
+	int y;
+
+	head(BOLD, port_name(s.port));
+	panel_clip(HEAD, END);
+	panel_fill(0, HEAD, 480, END - HEAD, BG);
+	y = slot_draw_port(s.side, s.port, HEAD + 4 - s.scroll) + 6;
+	button(LEFT, y, WIDE, used ? "Освободить разъём" : "Подключил", ATTACH,
+	    !used);
+	y += 72;
+	if (!used)
+		note(&y, "Появится на главной, у своего края.\n"
+		    "Удержи значок там, чтобы освободить разъём.");
+	end(y);
+}
+
+static void
 draw(void)
 {
 	static void (*const pages[])(void) = { draw_menu, draw_wifi,
-	    draw_password, draw_join, draw_voice, draw_senses, draw_rules,
-	    draw_memory, draw_mind, draw_screen, draw_device };
+	    draw_password, draw_join, draw_voice, draw_senses, draw_button,
+	    draw_mind, draw_screen, draw_device, draw_slot, draw_port };
 
 	s.zone_count = 0;
 	pages[s.page]();
@@ -688,7 +730,11 @@ enter(enum page page, uint64_t now)
 		wifi_scan(now);
 	if (page == MENU || page == DEVICE)
 		device_power(&s.power);
-	s.redraw_at = page == WIFI || page == DEVICE ? now + 5000 : NEVER;
+	if (page == SLOT)
+		s.module = slot_module(s.side, s.module_name,
+		    sizeof(s.module_name));
+	s.redraw_at = page == WIFI || page == DEVICE ? now + 5000 :
+	    page == SLOT ? now + 2000 : NEVER;
 }
 
 static void
@@ -699,12 +745,15 @@ forget_password(void)
 }
 
 int
-settings_open(uint64_t now)
+settings_open(enum settings_page page, uint64_t now)
 {
 	if (panel_open() == -1)
 		return -1;
 	s.leave = s.touched = s.moved = 0;
-	enter(MENU, now);
+	s.side = page == SETTINGS_RIGHT ? SIDE_RIGHT : SIDE_LEFT;
+	s.port = settings.slots[s.side];
+	enter(page == SETTINGS_MENU ? MENU : page == SETTINGS_MIND ? MIND :
+	    s.port == PORT_NONE ? SLOT : PORT, now);
 	return 0;
 }
 
@@ -722,7 +771,15 @@ back(uint64_t now)
 {
 	switch (s.page) {
 	case MENU:
+	case SLOT:
 		s.leave = 1;
+		break;
+	case PORT:
+		/* The page of a used slot opens directly. */
+		if (settings.slots[s.side] != PORT_NONE)
+			s.leave = 1;
+		else
+			enter(SLOT, now);
 		break;
 	case PASSWORD:
 		forget_password();
@@ -762,6 +819,15 @@ act(const struct zone *z, uint64_t now)
 		break;
 	case OPEN:
 		enter((enum page)z->value, now);
+		break;
+	case CONNECT:
+		s.port = z->value;
+		enter(PORT, now);
+		break;
+	case ATTACH:
+		settings_attach(s.side, settings.slots[s.side] == s.port ?
+		    PORT_NONE : s.port);
+		s.leave = 1;
 		break;
 	case AGAIN:
 		wifi_status();
@@ -998,9 +1064,18 @@ settings_work(struct eqml_ui *ui, uint64_t now)
 		device_restart();
 	}
 	if (now >= s.redraw_at) {
-		wifi_status();
-		s.redraw_at = now + 5000;
-		s.drawing = 1;
+		if (s.page == SLOT) {
+			const enum module old = s.module;
+
+			s.module = slot_module(s.side, s.module_name,
+			    sizeof(s.module_name));
+			s.redraw_at = now + 2000;
+			s.drawing |= old != s.module;
+		} else {
+			wifi_status();
+			s.redraw_at = now + 5000;
+			s.drawing = 1;
+		}
 	}
 	if (wifi_work(now))
 		s.drawing = 1;

@@ -7,10 +7,13 @@
 #include <stdint.h>
 
 #include "eqml_input.h"
+#include "slots.h"
 
 /* The time, the battery and the traffic of the network, for the pages with the ring.
  * status_work() returns 1 for a new picture and -1 after an error. */
 int status_wait(uint64_t now);
+/* Show in the tab of a slot what is there, or a plus for PORT_NONE. */
+int status_slot(struct eqml_ui *, enum side, int port, int live);
 int status_work(struct eqml_ui *, uint64_t now);
 
 #endif
