@@ -23,9 +23,8 @@ int device_speaker(int rate);
 int device_drain(int fd);
 /* Remove the sound that the speaker has not played. */
 void device_silence(int fd);
-/* TLS needs the date. The board has no clock with a battery. */
+/* TLS needs the date. The board has no clock with a battery: the system sets
+ * the time when it has the network. */
 int device_clock_set(void);
-/* Ask a time server and set the clock. This waits at most two seconds. */
-int device_set_clock(void);
 
 #endif

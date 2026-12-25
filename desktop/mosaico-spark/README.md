@@ -141,9 +141,8 @@ with a spending limit. For a server with the OpenAI speech API, add
 `"speech": {"api": "openai", "alias": "MODEL"}` after `model`.
 
 **The clock.** TLS needs the date, and the board has no clock with a battery. The
-program asks `netbsd.pool.ntp.org` after each start (SNTP, without
-authentication), and tries again less and less often after a failure. This needs
-`timeout` and `getent` on the board.
+system sets the time: use the `time` toolset of the network profile, which asks
+the server `rdate_host` in `/etc/rc.conf` when the board gets its address.
 
 ## Build and run
 

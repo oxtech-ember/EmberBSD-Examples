@@ -81,8 +81,6 @@ static struct {
 	uint64_t now;
 	uint64_t ring_at, blink_at, step_at, live_at, slot_at, erase_at, wifi_at, touched_at;
 	int asleep, waking, real;
-	uint64_t clock_at;
-	uint32_t clock_pause;
 	enum mood mood;
 } spark;
 
@@ -549,13 +547,6 @@ look_around(void)
 {
 	const int real = talk_ready();
 
-	/* This stops the screen for a moment, so try less and less often. */
-	if (wifi.connected && spark.now >= spark.clock_at &&
-	    !device_clock_set() && device_set_clock() == -1) {
-		if (spark.clock_pause < 600000)
-			spark.clock_pause = spark.clock_pause * 2 + 20000;
-		spark.clock_at = spark.now + spark.clock_pause;
-	}
 	if (real != spark.real) {
 		spark.real = real;
 		visible(N(demoMark), !real || spark.module != NONE);
