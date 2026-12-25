@@ -8,6 +8,7 @@ import random
 import struct
 import subprocess
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 DRIVER = r'''
@@ -81,8 +82,28 @@ def main():
             run.stdin.write(lines(data, iter(lambda: 3000, 0)))
             run.stdin.flush()
             assert run.stderr.read(5) == b'24000'
+            time.sleep(0.1)  # until the program has the speaker
             run.terminate()
             assert run.stderr.read() == b' silent' and run.wait() == 1
+        # If the sound stops for longer than the reserve, the player collects a
+        # larger reserve, then it continues without a loss.
+        with subprocess.Popen([work / 'test', '8000'], stdin=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              env={'SOUND': str(work / 'sound')}) as run:
+            def give(first, last):
+                run.stdin.write(lines(data[first:last], iter(lambda: 3000, 0)))
+                run.stdin.flush()
+                time.sleep(0.3)
+                return (work / 'sound').stat().st_size
+            assert give(0, 15000) >= 14400
+            time.sleep(1.2)
+            before = give(15000, 21000)
+            assert before <= 15000 and give(21000, 69000) == before
+            assert give(69000, 78000) > 72000
+            run.stdin.write(lines(data[78000:], iter(lambda: 3000, 0)) + b'.\n')
+            run.stdin.close()
+            assert run.stderr.read() == b'8000 drained' and run.wait() == 0
+            assert (work / 'sound').read_bytes() == data
         assert play(b'AAAA!') == (1, '', b'')
         assert play(b'AA=A\n') == (1, '', b'')
         assert play(b'AAAA\n', '7') == (1, '', b'')

@@ -10,23 +10,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "device.h"
 #include "say.h"
 
+#define STEP 2048	/* bytes for one write to the speaker */
 #define HEADER 512	/* look for a WAV header in this many bytes */
 
 /* The network and the screen can stop the stream for a moment. Collect this
  * much sound before the start, so that nobody hears it. */
 #define START_MS 900
-#define ROOM (48000 * 2 * START_MS / 1000)
+/* A slow network needs more time than the sound. If the speaker had to wait,
+ * collect this much again: one long pause is better than many short ones. */
+#define AGAIN_MS 3600
+#define ROOM (48000 * 2 * AGAIN_MS / 1000)
 
 static struct {
 	int fd;			/* the speaker, or -1 before the start */
 	int rate;
 	uint8_t *data;		/* the sound that is not in the speaker */
-	size_t length, start;
+	size_t length, need;	/* collect this much before the next sound */
+	uint64_t finish;	/* the speaker has sound until this time */
 	uint32_t bits;		/* of an incomplete group */
 	int count, padding, escape;
 	int checked;		/* for a WAV header */
@@ -42,17 +48,30 @@ stop(int number)
 	_exit(1);
 }
 
+static uint64_t
+now_ms(void)
+{
+	struct timespec now;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+
 static int
 play(void)
 {
 	size_t at = 0;
 	const size_t whole = s.length & ~(size_t)1;
+	const uint64_t now = now_ms();
 
 	if (s.fd == -1) {
 		s.fd = device_speaker(s.rate);
 		if (s.fd == -1)
 			return -1;
 	}
+	if (s.finish < now)
+		s.finish = now;
+	s.finish += whole * 500 / (size_t)s.rate;
 	while (at < whole) {
 		const ssize_t n = write(s.fd, s.data + at, whole - at);
 
@@ -95,12 +114,17 @@ put_byte(uint32_t byte)
 		s.checked = 1;
 		if (check_header() == -1)
 			return -1;
-		s.start = (size_t)s.rate * 2 * START_MS / 1000;
+		s.need = (size_t)s.rate * 2 * START_MS / 1000;
 	}
-	/* After the start the speaker has the reserve, so use small steps. */
-	if (s.checked && s.length >= (s.fd == -1 ? s.start : 2048))
-		return play();
-	return 0;
+	if (!s.checked || s.length < s.need)
+		return 0;
+	if (s.need == STEP && now_ms() > s.finish) {
+		s.need = (size_t)s.rate * 2 * AGAIN_MS / 1000;
+		return 0;
+	}
+	/* Now the speaker has the reserve, so use small steps. */
+	s.need = STEP;
+	return play();
 }
 
 static int

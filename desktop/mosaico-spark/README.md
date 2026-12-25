@@ -108,7 +108,9 @@ camera is a part of the scenario and saves nothing.
 The sound comes in a stream and goes directly to the player, thus it needs little
 memory. The player is this program with `--say` (`say.c`): it decodes base64,
 because Lua needs 80 % of the processor for that, and it collects 0.9 s of sound
-before the start, so that a slow network makes no gaps. *Стоп* ends the speech and keeps the text. See
+before the start. If the network is slower than the speech, the player stops
+one time and collects 3.6 s, because one pause is better than many short ones.
+*Стоп* ends the speech and keeps the text. See
 [Say the answer](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/docs/runtime.md#say-the-answer)
 for the fields. `player` for this board:
 
