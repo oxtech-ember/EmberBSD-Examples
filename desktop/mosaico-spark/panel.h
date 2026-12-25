@@ -36,6 +36,11 @@ int panel_text_width(enum font, const char *utf8);
 /* Return the x after the text. A text wider than the limit ends with dots. */
 int panel_text(enum font, int x, int y, int limit, const char *utf8,
     uint16_t color);
+/* Mix a color with the one below it. The alpha is from 0 to 63. */
+uint16_t panel_blend(uint16_t below, uint16_t color, unsigned int alpha);
+/* Draw a small text in a picture of the caller. The page can be closed. */
+void panel_label(uint16_t *pixels, int width, int height, int x, int y,
+    const char *utf8, uint16_t color);
 /* Hide the rows above this one, which is at a multiple of 40. */
 int panel_from(struct eqml_ui *, int top);
 /* Put the changed rows on the screen. Return -1 after an error. */

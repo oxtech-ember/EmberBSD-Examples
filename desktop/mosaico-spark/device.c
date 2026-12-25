@@ -3,11 +3,15 @@
 
 #include <sys/types.h>
 #include <sys/audioio.h>
+#include <sys/envsys.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 
 #include <dev/wscons/wsconsio.h>
+
+#include <net/if.h>
 
 #include <fcntl.h>
 #include <signal.h>
@@ -79,18 +83,69 @@ device_volume(int percent)
 	return run(argv, output, sizeof(output));
 }
 
-int
-device_battery(void)
+/* The numbers of the sensors do not change while the system runs. */
+static int
+find_sensors(int fd, int numbers[3])
 {
-	char program[] = "/usr/sbin/envstat", option[] = "-d";
-	char name[] = "bq27220g0", output[512];
-	char *const argv[] = { program, option, name, NULL };
-	const char *line;
+	static const char *const names[3] = { "battery charge",
+	    "battery current", "battery voltage" };
+	int found = 0;
 
-	if (run(argv, output, sizeof(output)) == -1 ||
-	    (line = strstr(output, "battery voltage:")) == NULL)
+	for (unsigned int i = 0; found < 3; i++) {
+		envsys_basic_info_t info = { .sensor = i };
+
+		if (ioctl(fd, ENVSYS_GTREINFO, &info) == -1 ||
+		    (info.validflags & ENVSYS_FVALID) == 0)
+			return -1;
+		for (int k = 0; k < 3; k++) {
+			if (strcmp(info.desc, names[k]) == 0) {
+				numbers[k] = (int)i;
+				found++;
+			}
+		}
+	}
+	return 0;
+}
+
+void
+device_power(struct power *power)
+{
+	static int numbers[3], known;
+	int values[3] = { -1, 0, 0 };
+	const int fd = open("/dev/sysmon", O_RDONLY | O_CLOEXEC);
+
+	if (fd != -1 && !known)
+		known = find_sensors(fd, numbers) == 0;
+	for (int i = 0; fd != -1 && known && i < 3; i++) {
+		envsys_tre_data_t data = { .sensor = (unsigned int)numbers[i] };
+
+		if (ioctl(fd, ENVSYS_GTREDATA, &data) != -1 &&
+		    (data.validflags & ENVSYS_FCURVALID) != 0)
+			values[i] = data.cur.data_s;
+	}
+	if (fd != -1)
+		(void)close(fd);
+	power->percent = values[0];
+	power->milliamps = values[1] / 1000;
+	power->centivolts = (values[2] + 5000) / 10000;
+}
+
+int
+device_traffic(struct traffic *traffic)
+{
+	struct ifdatareq request;
+	const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	int error;
+
+	if (fd == -1)
 		return -1;
-	return (int)(strtod(line + 16, NULL) * 100 + 0.5);
+	memset(&request, 0, sizeof(request));
+	(void)strlcpy(request.ifdr_name, "espwifi0", sizeof(request.ifdr_name));
+	error = ioctl(fd, SIOCGIFDATA, &request);
+	(void)close(fd);
+	traffic->sent = request.ifdr_data.ifi_obytes;
+	traffic->received = request.ifdr_data.ifi_ibytes;
+	return error;
 }
 
 void

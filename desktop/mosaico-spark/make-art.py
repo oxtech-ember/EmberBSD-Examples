@@ -442,6 +442,10 @@ tab("tab-obd", "car", "right", True)
 tab("tab-meter", "meter", "right", True)
 tab("tab-uart", "chip", "right", True)
 
+# status.c draws here.
+save("status-power", Image.new("RGB", (90, 26), rgb(BG)))
+save("status-traffic", Image.new("RGB", (130, 24), rgb(BG)))
+
 # The voice of Spark on the main page.
 for name, value in {
         "say-hello": "Что разберём?",

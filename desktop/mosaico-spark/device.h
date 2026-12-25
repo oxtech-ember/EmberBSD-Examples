@@ -5,12 +5,22 @@
 #define MOSAICO_SPARK_DEVICE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* Percent. Return -1 if the hardware has no such control. */
 int device_brightness(int percent);
 int device_volume(int percent);
-/* Volts of the battery in hundredths, or -1. */
-int device_battery(void);
+/* The percent are an estimate of the gauge, or -1 if it does not answer. A
+ * positive current goes into the battery. */
+struct power {
+	int percent, milliamps, centivolts;
+};
+void device_power(struct power *);
+/* All bytes of the wireless network since the start of the system. */
+struct traffic {
+	uint64_t sent, received;
+};
+int device_traffic(struct traffic *);
 void device_version(char *, size_t);
 void device_uptime(char *, size_t);
 void device_restart(void);

@@ -78,7 +78,8 @@ static struct {
 	struct wifi_network network;
 	char password[WIFI_PASSWORD + 1];
 	int shift, symbols, reveal;
-	int battery, no_brightness, remembered, ready;
+	struct power power;
+	int no_brightness, remembered, ready;
 	int leave;
 } s = { .pressed = -1, .glide_at = NEVER, .redraw_at = NEVER,
     .restart_at = NEVER };
@@ -353,10 +354,11 @@ draw_menu(void)
 		    times[settings.sleep]);
 	menu_row(&y, ICON_SUN, "Экран", settings.sleep < 3 ? text :
 	    "Не гаснет", SCREEN);
-	if (s.battery > 0)
-		(void)snprintf(text, sizeof(text), "Батарея %d,%02d В",
-		    s.battery / 100, s.battery % 100);
-	menu_row(&y, ICON_BATTERY, "Устройство", s.battery > 0 ? text :
+	if (s.power.percent >= 0)
+		(void)snprintf(text, sizeof(text), "Батарея %d %%%s",
+		    s.power.percent, s.power.milliamps > 0 ?
+		    ", заряжается" : "");
+	menu_row(&y, ICON_BATTERY, "Устройство", s.power.percent >= 0 ? text :
 	    "Версия и батарея", DEVICE);
 	end(y);
 }
@@ -641,9 +643,11 @@ draw_device(void)
 	fact(&y, "Система", text);
 	device_uptime(text, sizeof(text));
 	fact(&y, "Работает", text);
-	if (s.battery > 0) {
-		(void)snprintf(text, sizeof(text), "%d,%02d В",
-		    s.battery / 100, s.battery % 100);
+	if (s.power.percent >= 0) {
+		(void)snprintf(text, sizeof(text), "%d %%%s, %d,%02d В",
+		    s.power.percent, s.power.milliamps > 0 ?
+		    ", заряжается" : "", s.power.centivolts / 100,
+		    s.power.centivolts % 100);
 		fact(&y, "Батарея", text);
 	}
 	fact(&y, "Адрес", wifi.address[0] != '\0' ? wifi.address : "нет");
@@ -682,8 +686,8 @@ enter(enum page page, uint64_t now)
 		s.ready = talk_ready();
 	if (page == WIFI)
 		wifi_scan(now);
-	if (page == DEVICE)
-		s.battery = device_battery();
+	if (page == MENU || page == DEVICE)
+		device_power(&s.power);
 	s.redraw_at = page == WIFI || page == DEVICE ? now + 5000 : NEVER;
 }
 

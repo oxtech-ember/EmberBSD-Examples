@@ -20,6 +20,7 @@
 #include "say.h"
 #include "settings.h"
 #include "spark.h"
+#include "status.h"
 #include "talk.h"
 #include "wifi.h"
 
@@ -613,6 +614,14 @@ sleep_step(void)
 	spark.touched_at = spark.now;
 }
 
+/* The other pages cover the status, and nobody sees it on a dark screen. */
+static int
+status_shows(void)
+{
+	return !spark.asleep && (spark.page == HOME || spark.page == LISTEN ||
+	    spark.page == THINK || spark.page == ASK);
+}
+
 /* The runner gives each touch here first. Return 1 to keep it. */
 int
 program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
@@ -688,6 +697,9 @@ program_wait(struct pollfd *pfd, uint64_t now)
 
 	if (timeout < 0 || (other >= 0 && other < timeout))
 		timeout = other;
+	other = status_shows() ? status_wait(now) : -1;
+	if (timeout < 0 || (other >= 0 && other < timeout))
+		timeout = other;
 
 	if (spark.queued != 0)
 		return 0;
@@ -712,6 +724,13 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	changed = camera_work(ui, pfd, now);
 	if (changed == -1)
 		return -1;
+	if (status_shows()) {
+		const int drawn = status_work(ui, now);
+
+		if (drawn == -1)
+			return -1;
+		changed |= drawn;
+	}
 	if (spark.touched_at == 0)
 		spark.touched_at = now;
 	if (spark.page == SETTINGS) {

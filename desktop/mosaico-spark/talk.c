@@ -44,6 +44,9 @@
 #define LIMIT_MS 90000		/* for one answer */
 #define SLIP 24
 #define LOOK_MS 200		/* at the state of the speech */
+#define TRAFFIC_MS 400
+#define PACKET 1500		/* an answer to a packet is much shorter */
+#define NOISE 600		/* other devices send this much to all */
 
 enum state { ASKING, CONFIRM, WORKING, ANSWERED };
 enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK, QUIET };
@@ -79,6 +82,11 @@ static struct {
 	int speaking, mute;	/* the answer has a voice, or cannot get one */
 	int reserve;		/* percent of the sound before it continues */
 	uint64_t look_at;
+	/* What the network does for the question, from its counters. */
+	enum { WAITS, SENDS, GETS } network;
+	struct traffic last, base;	/* the last look, and before this step */
+	int sent;			/* the request, or a part of it */
+	uint64_t traffic_at, moved_at;
 	unsigned int first;	/* of the questions on the page */
 	int scroll, height;
 	struct zone {
@@ -276,6 +284,11 @@ ask(const char *question, uint64_t now)
 	t.length = 0;
 	t.step_count = t.failed = t.scroll = t.mute = 0;
 	t.until = now + LIMIT_MS;
+	(void)device_traffic(&t.last);
+	t.network = WAITS;
+	t.sent = 0;
+	t.moved_at = now;
+	t.traffic_at = now + TRAFFIC_MS;
 	t.state = WORKING;
 	t.mood = MOOD_THINKS;
 	t.drawing = 1;
@@ -536,6 +549,51 @@ hear_child(uint64_t now)
 	}
 }
 
+/* A request goes out in full packets. The answer comes after it, and then only
+ * short confirmations go out. */
+static void
+look_at_traffic(uint64_t now)
+{
+	struct traffic n;
+	uint64_t out, in;
+
+	t.traffic_at = now + TRAFFIC_MS;
+	if (device_traffic(&n) == -1)
+		return;
+	out = n.sent - t.last.sent;
+	in = n.received - t.last.received;
+	if (out >= PACKET) {
+		if (t.network != SENDS)
+			t.base = t.last;
+		t.network = SENDS;
+		t.sent = 1;
+		t.moved_at = now;
+	} else if (t.sent && in >= NOISE && in > 2 * out) {
+		if (t.network != GETS)
+			t.base = t.last;
+		t.network = GETS;
+		t.moved_at = now;
+	} else if (now - t.moved_at >= 2 * TRAFFIC_MS) {
+		t.network = WAITS;
+	}
+	t.last = n;
+	t.drawing = 1;
+}
+
+static void
+network_text(char *text, size_t size)
+{
+	const uint64_t bytes = t.network == SENDS ? t.last.sent - t.base.sent :
+	    t.last.received - t.base.received;
+
+	if (t.network == WAITS)
+		(void)snprintf(text, size, "Жду ответа · %d с",
+		    (int)((t.traffic_at - t.moved_at) / 1000));
+	else
+		(void)snprintf(text, size, "%s · %d КБ", t.network == SENDS ?
+		    "Отправляю" : "Получаю", (int)((bytes + 1023) / 1024));
+}
+
 /* Another player has no such file, so regard it as playing. */
 static void
 look_at_speech(uint64_t now)
@@ -682,6 +740,7 @@ draw_confirm(void)
 static void
 draw_working(void)
 {
+	char text[64];
 	int y = 288;
 
 	if (t.question[0] != '\0')
@@ -693,6 +752,9 @@ draw_working(void)
 	}
 	panel_text(SMALL, LEFT, y, WIDE, t.question[0] == '\0' ?
 	    "Разбираю слова…" : t.photo ? "Смотрю на снимок…" : "Думаю…", ORANGE);
+	network_text(text, sizeof(text));
+	panel_text(SMALL, LEFT + WIDE - panel_text_width(SMALL, text), y, WIDE,
+	    text, MUTED);
 	button(106, 268, "Отмена", LEAVE, 0);
 }
 
@@ -826,7 +888,7 @@ talk_wait(struct pollfd *pfd, uint64_t now)
 	if (t.drawing)
 		return 0;
 	if (t.state == WORKING)
-		return t.until <= now ? 0 : (int)(t.until - now);
+		return t.traffic_at <= now ? 0 : (int)(t.traffic_at - now);
 	if (t.speaking)
 		return t.look_at <= now ? 0 : (int)(t.look_at - now);
 	return -1;
@@ -846,6 +908,8 @@ talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	}
 	if (t.state == WORKING && now >= t.until)
 		fail("Думаю слишком долго. Спроси ещё раз.");
+	if (t.state == WORKING && now >= t.traffic_at)
+		look_at_traffic(now);
 	if (t.speaking && now >= t.look_at)
 		look_at_speech(now);
 	if (!t.drawing)

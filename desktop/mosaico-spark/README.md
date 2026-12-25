@@ -103,6 +103,13 @@ camera need 1.8 MB (`test-photo.py` checks this on the host). All questions unti
 (close) are about this picture. While a demo module is in the right slot, the
 camera is a part of the scenario and saves nothing.
 
+**Status.** Above the ring are the charge of the battery, with a bolt while it
+charges, and the rates of the network: orange out, green in. During a question
+the page also shows if the request goes out, if the server thinks or if the
+answer comes in. `status.c` and `talk.c` take this from the byte counters of the
+network interface, so it includes all other traffic of the board. The percent are
+an estimate of the gauge.
+
 **Spoken answers.** If the switch *Отвечать вслух* (answer aloud) is on and
 `agent.json` has a `voice`, the text comes first, and then the speaker says it.
 The sound comes in a stream and goes directly to the player, thus it needs little

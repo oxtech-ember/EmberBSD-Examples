@@ -126,8 +126,8 @@ panel_clip(int top, int bottom)
 	clip_bottom = bottom;
 }
 
-static uint16_t
-blend(uint16_t below, uint16_t color, unsigned int alpha)
+uint16_t
+panel_blend(uint16_t below, uint16_t color, unsigned int alpha)
 {
 	/* The mask has 64 levels, like the green part of a pixel. */
 	const uint32_t spread = 0x07e0f81f;
@@ -213,9 +213,10 @@ panel_round(int x, int y, int width, int height, int radius, uint16_t color)
 				if (ys[k] < clip_top || ys[k] >= clip_bottom)
 					continue;
 				row[x + i] = alpha == 63 ? color :
-				    blend(row[x + i], color, alpha);
+				    panel_blend(row[x + i], color, alpha);
 				row[x + width - 1 - i] = alpha == 63 ? color :
-				    blend(row[x + width - 1 - i], color, alpha);
+				    panel_blend(row[x + width - 1 - i],
+				    color, alpha);
 			}
 		}
 	}
@@ -243,7 +244,7 @@ stamp(size_t node, int from_x, int from_y, int width, int height, int x, int y,
 			if (alpha > 60)
 				out[i] = color;
 			else if (alpha > 1)
-				out[i] = blend(out[i], color, alpha);
+				out[i] = panel_blend(out[i], color, alpha);
 		}
 	}
 }
@@ -322,6 +323,35 @@ panel_text(enum font font, int x, int y, int limit, const char *text,
 		x += g->advance;
 	}
 	return x;
+}
+
+void
+panel_label(uint16_t *out, int width, int height, int x, int y,
+    const char *text, uint16_t color)
+{
+	const struct eqml_bitmap *mask =
+	    eqml_kit.program->nodes[fonts[SMALL].node].bitmap;
+	uint16_t line[64];
+
+	while (*text != '\0') {
+		const struct glyph *g = find_glyph(SMALL, next_code(&text));
+		const int left = x + g->left;
+
+		x += g->advance;
+		if (left < 0 || left + g->width > width || g->width > 64)
+			continue;
+		for (int j = 0; j < fonts[SMALL].height; j++) {
+			if (y + j < 0 || y + j >= height)
+				continue;
+			eqml_bitmap_read(mask, (uint16_t)(g->y + j), g->x,
+			    g->width, line);
+			for (int i = 0; i < g->width; i++) {
+				uint16_t *p = out + (y + j) * width + left + i;
+
+				*p = panel_blend(*p, color, line[i] >> 5 & 63);
+			}
+		}
+	}
 }
 
 int
