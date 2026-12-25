@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Copyright (c) 2026 EmberBSD contributors. */
 
-/* The battery and the traffic of the network, above the ring. */
+/* The time, the battery and the traffic of the network, above the ring. */
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "device.h"
 #include "mosaico-spark.h"
@@ -16,6 +17,8 @@
 #define TRAFFIC_MS 500
 #define LOW 20		/* percent */
 /* The pictures have the size of their images in Spark.qml. */
+#define CLOCK_WIDTH 60
+#define CLOCK_HEIGHT 26
 #define POWER_WIDTH 90
 #define POWER_HEIGHT 26
 #define TRAFFIC_WIDTH 130
@@ -25,8 +28,13 @@ struct point {
 	int8_t x, y;
 };
 
+static uint16_t clock_pixels[CLOCK_WIDTH * CLOCK_HEIGHT];
 static uint16_t power_pixels[POWER_WIDTH * POWER_HEIGHT];
 static uint16_t traffic_pixels[TRAFFIC_WIDTH * TRAFFIC_HEIGHT];
+static const struct eqml_bitmap clock_picture = {
+	.width = CLOCK_WIDTH, .height = CLOCK_HEIGHT, .pixels = clock_pixels,
+	.pixel_count = CLOCK_WIDTH * CLOCK_HEIGHT
+};
 static const struct eqml_bitmap power_picture = {
 	.width = POWER_WIDTH, .height = POWER_HEIGHT, .pixels = power_pixels,
 	.pixel_count = POWER_WIDTH * POWER_HEIGHT
@@ -42,6 +50,7 @@ static struct {
 	struct traffic last;
 	unsigned int up, down;	/* KB per second on the screen */
 	int known, drawn;
+	time_t minute;
 	uint64_t power_at, traffic_at, sampled;
 } s;
 
@@ -90,6 +99,21 @@ shape(uint16_t *pixels, int stride, int x, int y, int width, int height,
 			*out = panel_blend(*out, color, samples * 63 / 16);
 		}
 	}
+}
+
+static void
+draw_clock(time_t now)
+{
+	const struct tm *t = localtime(&now);
+	char text[8];
+
+	fill(clock_pixels, CLOCK_WIDTH, 0, 0, CLOCK_WIDTH, CLOCK_HEIGHT, BG);
+	/* The board starts without the date. */
+	if (t == NULL || !device_clock_set())
+		return;
+	(void)snprintf(text, sizeof(text), "%02d:%02d", t->tm_hour % 24,
+	    t->tm_min % 60);
+	panel_label(clock_pixels, CLOCK_WIDTH, CLOCK_HEIGHT, 0, 2, text, CREAM);
 }
 
 static void
@@ -184,8 +208,17 @@ status_wait(uint64_t now)
 int
 status_work(struct eqml_ui *ui, uint64_t now)
 {
+	const time_t clock = time(NULL);
 	int changed = 0;
 
+	if (!s.drawn || clock / 60 != s.minute) {
+		s.minute = clock / 60;
+		draw_clock(clock);
+		if (eqml_ui_set_bitmap(ui, eqml_spark_node_statusClock,
+		    &clock_picture) == -1)
+			return -1;
+		changed = 1;
+	}
 	if (now >= s.power_at) {
 		const struct power old = s.power;
 

@@ -44,7 +44,7 @@ def font(face, size):
     """serif: the voice of Spark; sans: facts and controls."""
     path, weight = {
         "serif": ("SourceSerif4.ttf", 420), "italic": ("SourceSerif4-Italic.ttf", 400),
-        "mark": ("SourceSerif4-Italic.ttf", 700), "sans": ("Inter.ttf", 450),
+        "sans": ("Inter.ttf", 450),
         "bold": ("Inter.ttf", 620)}[face]
     f = ImageFont.truetype(str(args.fonts / path), size)
     # Optical size and weight, in the order of the file.
@@ -429,8 +429,6 @@ ring()
 eyes()
 avatar("avatar")
 avatar("avatar-happy", True)
-text("mark", "Spark", "mark", 34)
-pill("demo", "макет", None, MUTED)
 pill("mic-on", "Микрофон", "mic", MINT)
 small("wifi", "wifi", 26, CREAM)
 small("wifi-off", "wifi", 26, MUTED, extra=True)
@@ -443,6 +441,7 @@ tab("tab-meter", "meter", "right", True)
 tab("tab-uart", "chip", "right", True)
 
 # status.c draws here.
+save("status-clock", Image.new("RGB", (60, 26), rgb(BG)))
 save("status-power", Image.new("RGB", (90, 26), rgb(BG)))
 save("status-traffic", Image.new("RGB", (130, 24), rgb(BG)))
 

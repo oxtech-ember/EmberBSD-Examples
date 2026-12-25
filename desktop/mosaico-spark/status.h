@@ -8,7 +8,7 @@
 
 #include "eqml_input.h"
 
-/* The battery and the traffic of the network, for the pages with the ring.
+/* The time, the battery and the traffic of the network, for the pages with the ring.
  * status_work() returns 1 for a new picture and -1 after an error. */
 int status_wait(uint64_t now);
 int status_work(struct eqml_ui *, uint64_t now);

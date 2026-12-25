@@ -157,8 +157,6 @@ go(enum page page)
 		if (pages[i] != pages[page])
 			visible(pages[i], 0);
 	visible(pages[page], 1);
-	/* The real Spark has no demo modules. */
-	visible(N(demoMark), !spark.real || spark.module != NONE);
 	visible(N(stage), with_ring);
 	visible(N(eraseItem), settings.erase_rule != 2);
 	visible(N(slots), with_ring);
@@ -557,12 +555,7 @@ on_signal(void *cookie, const char *name)
 static void
 look_around(void)
 {
-	const int real = talk_ready();
-
-	if (real != spark.real) {
-		spark.real = real;
-		visible(N(demoMark), !real || spark.module != NONE);
-	}
+	spark.real = talk_ready();
 }
 
 /* The face follows the conversation. */

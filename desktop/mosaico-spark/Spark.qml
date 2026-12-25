@@ -31,11 +31,10 @@ Rectangle {
 
     // The ring is Spark: it listens, looks and works, always at one place.
     Item { id: stage; x: 0; y: 0; width: 480; height: 480
-        Image { x: 28; y: 22; source: "art/mark.png" }
+        Image { id: statusClock; x: 28; y: 24; source: "art/status-clock.png" }
         Image { id: wifiOff; x: 388; y: 24; source: "art/wifi-off.png" }
         Image { id: wifiOn; x: 388; y: 24; source: "art/wifi.png"; visible: false }
         Image { x: 430; y: 23; source: "art/gear.png" }
-        Image { id: demoMark; x: 134; y: 21; source: "art/demo.png" }
         Image { id: statusPower; x: 290; y: 24; source: "art/status-power.png" }
         Image { id: statusTraffic; x: 340; y: 54; source: "art/status-traffic.png" }
         Item { x: 372; y: 0; width: 108; height: 74
