@@ -9,10 +9,14 @@
 #include "eqml_input.h"
 #include "slots.h"
 
+/* The settings file has these numbers, so add new languages at the end. */
+enum language { LANGUAGE_RU, LANGUAGE_EN, LANGUAGE_COUNT };
+
 /* The choices of the user. They stay in SETTINGS_FILE. */
 struct settings {
 	int camera, microphone, ask_outside;
 	int aloud, volume, humor;
+	int language;		/* one of enum language */
 	int button;		/* the orange one: 0 a question, 1 a picture */
 	int slots[2];		/* what the user connected, from slots.h */
 	int brightness, sleep;	/* percent, and an index of the times */
@@ -20,6 +24,8 @@ struct settings {
 extern struct settings settings;
 
 void settings_load(void);
+/* The code of the language, as in the names of the files in i18n/. */
+const char *settings_language(void);
 /* Spark changes a setting by its name: "brightness" or "volume", in percent.
  * Return -1 if there is no such setting. */
 int settings_change(const char *name, int value);

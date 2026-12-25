@@ -23,7 +23,7 @@
 #include <unistd.h>
 
 #include "device.h"
-#include "lang.h"
+#include "translate.h"
 
 #define BUILT 1798070400	/* 2026-12-24: the time is not before this */
 
@@ -170,9 +170,11 @@ device_uptime(char *text, size_t size)
 		t.tv_sec = 0;
 	minutes = (long)(t.tv_sec / 60);
 	if (minutes < 60)
-		(void)snprintf(text, size, T(UPTIME_MINUTES), minutes);
+		(void)snprintf(text, size, translate("Device", "%ld min"),
+		    minutes);
 	else
-		(void)snprintf(text, size, T(UPTIME_HOURS), minutes / 60,
+		(void)snprintf(text, size, translate("Device", "%ld h %ld min"),
+		    minutes / 60,
 		    minutes % 60);
 }
 

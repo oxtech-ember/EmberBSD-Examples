@@ -175,25 +175,35 @@ the server `rdate_host` in `/etc/rc.conf` when the board gets its address.
 
 ## Languages
 
-All texts are in `lang/ru.txt` and `lang/en.txt`, one `NAME =
-text` in each line, and the code has only the names: `T(MENU_TITLE)`. `\n` starts
-a new line, and quotes keep a space at the end. `make-lang.py` makes C tables from
-the files during the build. It stops if a language does not have a text, if the
-values like `%d` are different, or if the fonts do not have a letter.
+The translations use the tools of Qt. The texts in the code are English:
+`translate("Settings", "Volume")` in C, as `QCoreApplication::translate()`, and
+`qsTr()` in `Captions.qml`. `i18n/spark_ru.ts` has the Russian ones. Change
+that file with Qt Linguist or an editor. After a change of a text in the code,
+let `lupdate` find it:
+
+```sh
+cd desktop/mosaico-spark
+lupdate Captions.qml *.c -locations none -no-obsolete \
+    -source-language en -target-language ru -ts i18n/spark_ru.ts
+python3 -B test-texts.py
+```
+
+The build makes C tables from the TS file with
+[`qml-translate.py`](https://github.com/oxtech-ember/EmberBSD-SDK/blob/main/docs/qml.md#translations)
+of the SDK. It stops if a translation has other values like `%d` than the English
+text. `test-texts.py` tells if the fonts do not have a letter.
 
 The language of the settings is also the language of the conversation:
-`SPARK_LANGUAGE` gives it to the speech recognition, and `ROLE_NOTE` tells the
-model to answer in it. A voice model must know the language, too. The titles of
-the readings come from `lang/` by the `name` in `agent.json`; a reading with
+`SPARK_LANGUAGE` gives it to the speech recognition, and a text in `talk.c` tells
+the model to answer in it. A voice model must know the language, too. The titles
+of the readings are in `talk.c` by the `name` in `agent.json`; a reading with
 another name shows its own `title`.
 
-Run `make-art.py` after a change of a title or of a text from the first part of the
-file, which is in pictures. To add a language, put its file
-into `lang/`, its code at the end of `LANGUAGES` in `make-lang.py` and its row
-into `words` in `spark.c`.
-
-The fonts have the Latin and Russian letters. A language with other letters needs
-them in `make-art.py`, too.
+The texts of `Captions.qml` are in pictures. Run `make-art.py` after a change of
+them or of a title. To add a language, make its TS file, give it to
+`qml-translate.py` in `build.sh`, and add the language to `settings.h`,
+`settings.c` and `words` in `spark.c`. The fonts have the Latin and Russian
+letters. A language with other letters needs them in `make-art.py`, too.
 
 ## Build and run
 

@@ -4,20 +4,20 @@
 """Draw the images of Spark and write Spark.qml from Spark.qml.in.
 
 Run it only to change the design. It needs Pillow, cairocffi, NumPy and the
-variable fonts Inter and Source Serif 4 (SIL Open Font License). The words come from lang/.
+variable fonts Inter and Source Serif 4 (SIL Open Font License). The words come from
+Captions.qml, and their translations from i18n/.
 """
 import argparse
 import math
 from pathlib import Path
+import json
 import re
-import sys
+from xml.etree import ElementTree
 
 import cairocffi as cairo
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-make_lang = __import__("make-lang")
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fonts", type=Path, required=True)
@@ -29,7 +29,19 @@ OUT.mkdir(exist_ok=True)
 BG, PANEL, EDGE = "#141b1d", "#222c2f", "#34423f"
 ORANGE, CREAM, MUTED, MINT, INK = "#ff9560", "#f8f3e8", "#9aa8a6", "#a8f0b8", "#1d1512"
 sizes = {}
-TEXTS = {code: make_lang.read(code) for code in make_lang.LANGUAGES}
+# The sources are English. The titles have a font of their own.
+CAPTIONS = {name: json.loads(text) for name, text in
+            re.findall(r'id: (\w+); text: qsTr\(("[^"]*")\)', (HERE / "Captions.qml").read_text("utf-8"))}
+TEXTS, titles = {}, ""
+for file in sorted((HERE / "i18n").glob("spark_*.ts")):
+    tree = ElementTree.parse(file).getroot()
+    found = {(c.findtext("name"), m.findtext("source")): m for c in tree.iter("context") for m in c.iter("message")
+             if m.find("translation").get("type") not in ("obsolete", "vanished")}
+    TEXTS[tree.get("language")] = {name: found["Captions", text].findtext("translation") or text
+                                   for name, text in CAPTIONS.items()}
+    titles += "".join(m.findtext("source") + m.findtext("translation") for m in found.values()
+                      if m.findtext("comment") == "title")
+TEXTS["en"] = CAPTIONS
 
 
 def rgb(text):
@@ -59,10 +71,10 @@ def font(face, size):
     return f
 
 
-def words(name, key, draw, *args, **options):
+def words(name, draw, *args, **options):
     """One image for each language. They have one size, because they go to one
     place: a blank image in Spark.qml."""
-    images = {code: draw(TEXTS[code][key], *args, **options) for code in TEXTS}
+    images = {code: draw(TEXTS[code][name], *args, **options) for code in TEXTS}
     width = max(i.width for i in images.values())
     width += width % 2
     height = max(i.height for i in images.values())
@@ -377,19 +389,19 @@ save("status-traffic", Image.new("RGB", (130, 24), rgb(BG)))
 save("slot-picture", Image.new("RGB", (56, 64), rgb(PANEL)))
 
 # The voice of Spark on the main page.
-words("hello", "SAY_HELLO", text, "serif", 29)
-words("free", "SAY_FREE", text, "serif", 29)
-words("deaf", "SAY_DEAF", text, "serif", 29)
-words("talk", "DO_TALK", button, 268, 70, "mic")
+words("hello", text, "serif", 29)
+words("free", text, "serif", 29)
+words("deaf", text, "serif", 29)
+words("talk", button, 268, 70, "mic")
 save("close", button("", 58, 58, "close", PANEL, CREAM))
 
 # The camera.
-words("aim", "AIM", text, "bold", 22, align="left")
-words("wait", "CAMERA_WAIT", text, "serif", 24, MUTED)
-words("none", "CAMERA_NONE", text, "serif", 24, MUTED)
-words("shot", "DO_SHOT", button, 268, 66, "camera")
-words("use", "DO_USE", button, 268, 66, "check")
-words("retake", "DO_RETAKE", button, 126, 66, None, PANEL, CREAM, 19)
+words("aim", text, "bold", 22, align="left")
+words("wait", text, "serif", 24, MUTED)
+words("none", text, "serif", 24, MUTED)
+words("shot", button, 268, 66, "camera")
+words("use", button, 268, 66, "check")
+words("retake", button, 126, 66, None, PANEL, CREAM, 19)
 save("camera-slot", Image.new("RGB", (288, 288), rgb(BG)))
 
 # The settings draw their own text: names of networks are not known here. The
@@ -398,7 +410,6 @@ KIT = HERE / "kit"
 KIT.mkdir(exist_ok=True)
 ASCII = "".join(map(chr, range(0x20, 0x7f)))
 RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»„“”‘’—–·…№°•±≈×→€₽²−Ω"
-titles = "".join(t for code in TEXTS for key, t in TEXTS[code].items() if key.endswith("_TITLE"))
 header = ["/* Written by make-art.py. */", "struct glyph { uint16_t code, x, y; uint8_t width; int8_t left; uint8_t advance; };"]
 
 

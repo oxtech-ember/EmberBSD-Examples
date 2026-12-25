@@ -11,7 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "lang.h"
+#include "translate.h"
 #include "slots.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
@@ -104,87 +104,131 @@ static const char *const labels[2][PINS] = {
 struct wire {
 	uint8_t pin;
 	uint16_t color;
-	const char *label;	/* at the other device, or a text */
-	enum text text;
+	const char *end;	/* at the other device */
 };
 enum drawing { WIRES, CAMERA_PLAN, MODULE_PLAN };
 
 static const struct port {
-	enum text name, tag, use, state;
+	const char *name, *tag, *use, *state;
 	int works;		/* now, with this system */
 	enum icon icon;
 	unsigned int sides;
 	enum drawing drawing;
-	enum text device;
+	const char *device;
 	struct wire wires[2][5];
-	enum text notes;
+	const char *notes;
 } ports[PORT_LAST] = {
-	{ TEXT_CAMERA_NAME, TEXT_CAMERA_TAG, TEXT_CAMERA_USE, TEXT_SLOT_WORKS,
+	{ QT_TRANSLATE_NOOP("Slots", "Camera"),
+	    QT_TRANSLATE_NOOP("Slots", "CAM"),
+	    QT_TRANSLATE_NOOP("Slots", "A ready module, only at the left"),
+	    QT_TRANSLATE_NOOP("Slots", "works"),
 	    1, ICON_CAMERA,
-	    1U << SIDE_LEFT, CAMERA_PLAN, TEXT_NONE, { { { 0 } } },
-	    TEXT_CAMERA_NOTES },
-	{ TEXT_MODULE_NAME, TEXT_MODULE_TAG, TEXT_MODULE_USE,
-	    TEXT_MODULE_STATE, 0, ICON_CHIP, BOTH, MODULE_PLAN, TEXT_NONE,
+	    1U << SIDE_LEFT, CAMERA_PLAN, NULL, { { { 0 } } },
+	    QT_TRANSLATE_NOOP("Slots", "The orange lens looks at you, and the\n"
+	    "flash LEDs look away from you.\n"
+	    "The camera uses the full left slot.") },
+	{ QT_TRANSLATE_NOOP("Slots", "Interaction module"),
+	    QT_TRANSLATE_NOOP("Slots", "MOD"),
+	    QT_TRANSLATE_NOOP("Slots", "Light, motion, infrared, buttons"),
+	    QT_TRANSLATE_NOOP("Slots", "I see it, but cannot control it yet"),
+	    0, ICON_CHIP, BOTH, MODULE_PLAN, NULL,
 	    { { { 0 } } },
-	    TEXT_MODULE_NOTES },
-	{ TEXT_I2C_NAME, TEXT_I2C_TAG, TEXT_I2C_USE, TEXT_I2C_STATE,
-	    1, ICON_CHIP, BOTH, WIRES, TEXT_I2C_DEVICE,
-	    { { { 19, ORANGE, "VCC", TEXT_NONE },
-	    { 20, MUTED, "GND", TEXT_NONE },
-	    { 16, MINT, "SDA", TEXT_NONE }, { 14, SKY, "SCL", TEXT_NONE } },
-	    { { 19, ORANGE, "VCC", TEXT_NONE }, { 20, MUTED, "GND", TEXT_NONE },
-	    { 16, MINT, "SDA", TEXT_NONE }, { 14, SKY, "SCL", TEXT_NONE } } },
-	    TEXT_I2C_NOTES },
-	{ TEXT_UART_NAME, TEXT_UART_TAG, TEXT_UART_USE,
-	    TEXT_UART_STATE, 1, ICON_PLUG, 1U << SIDE_RIGHT, WIRES,
-	    TEXT_UART_DEVICE,
-	    { { { 0 } }, { { 15, MINT, "RX", TEXT_NONE },
-	    { 13, SKY, "TX", TEXT_NONE },
-	    { 20, MUTED, "GND", TEXT_NONE } } },
-	    TEXT_UART_NOTES },
-	{ TEXT_USB_NAME, TEXT_USB_TAG, TEXT_USB_USE, TEXT_USB_STATE,
-	    0, ICON_PLUG, 1U << SIDE_LEFT, WIRES, TEXT_USB_DEVICE,
-	    { { { 13, SKY, "D−", TEXT_NONE }, { 15, MINT, "D+", TEXT_NONE },
-	    { 20, MUTED, "GND", TEXT_NONE } },
+	    QT_TRANSLATE_NOOP("Slots", "It fits both sides. The light sensor\n"
+	    "(yellow) is at the top at the right side,\n"
+	    "and at the bottom at the left one.") },
+	{ "I²C", "I²C", QT_TRANSLATE_NOOP("Slots", "Sensors and small screens"),
+	    QT_TRANSLATE_NOOP("Slots", "the bus is on, /dev/iic"),
+	    1, ICON_CHIP, BOTH, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "3.3 V sensor"),
+	    { { { 19, ORANGE, "VCC" },
+	    { 20, MUTED, "GND" },
+	    { 16, MINT, "SDA" }, { 14, SKY, "SCL" } },
+	    { { 19, ORANGE, "VCC" }, { 20, MUTED, "GND" },
+	    { 16, MINT, "SDA" }, { 14, SKY, "SCL" } } },
+	    QT_TRANSLATE_NOOP("Slots",
+	    "Both sides share one bus. The memories of\n"
+	    "the modules use the addresses 50 and 51.") },
+	{ "UART", "UART",
+	    QT_TRANSLATE_NOOP("Slots", "A console and other boards"),
+	    QT_TRANSLATE_NOOP("Slots", "the system log uses it, 115200"), 1,
+	    ICON_PLUG, 1U << SIDE_RIGHT, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "3.3 V adapter"),
+	    { { { 0 } }, { { 15, MINT, "RX" },
+	    { 13, SKY, "TX" },
+	    { 20, MUTED, "GND" } } },
+	    QT_TRANSLATE_NOOP("Slots",
+	    "Cross the wires: TX to RX, and RX to TX.\n"
+	    "Do not connect the power of the adapter.\n"
+	    "The case says UART: TX is nearer to IN.") },
+	{ QT_TRANSLATE_NOOP("Slots", "USB for debugging"), "USB",
+	    QT_TRANSLATE_NOOP("Slots", "Serial/JTAG of the processor"),
+	    QT_TRANSLATE_NOOP("Slots", "the system does not turn it on"),
+	    0, ICON_PLUG, 1U << SIDE_LEFT, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "USB cable"),
+	    { { { 13, SKY, "D−" }, { 15, MINT, "D+" },
+	    { 20, MUTED, "GND" } },
 	    { { 0 } } },
-	    TEXT_USB_NOTES },
-	{ TEXT_GPIO_NAME, TEXT_GPIO_TAG, TEXT_GPIO_USE, TEXT_SLOT_NO_DRIVER,
-	    0, ICON_BUTTON, BOTH, WIRES, TEXT_GPIO_DEVICE,
-	    { { { 11, MINT, NULL, TEXT_GPIO_PLUS },
-	    { 20, MUTED, "−", TEXT_NONE } },
-	    { { 11, MINT, NULL, TEXT_GPIO_PLUS },
-	    { 20, MUTED, "−", TEXT_NONE } } },
-	    TEXT_GPIO_NOTES },
-	{ TEXT_ADC_NAME, TEXT_ADC_TAG, TEXT_ADC_USE, TEXT_SLOT_NO_DRIVER,
-	    0, ICON_MIND, BOTH, WIRES, TEXT_ADC_DEVICE,
-	    { { { 19, ORANGE, NULL, TEXT_ADC_TOP },
-	    { 1, MINT, NULL, TEXT_ADC_WIPER },
-	    { 20, MUTED, NULL, TEXT_ADC_BOTTOM } },
-	    { { 19, ORANGE, NULL, TEXT_ADC_TOP },
-	    { 2, MINT, NULL, TEXT_ADC_WIPER },
-	    { 20, MUTED, NULL, TEXT_ADC_BOTTOM } } },
-	    TEXT_ADC_NOTES },
-	{ TEXT_DAC_NAME, TEXT_DAC_TAG, TEXT_DAC_USE, TEXT_SLOT_NO_DRIVER,
-	    0, ICON_SPEAKER, BOTH, WIRES, TEXT_DAC_DEVICE,
-	    { { { 12, MINT, NULL, TEXT_DAC_SIGNAL },
-	    { 20, MUTED, "GND", TEXT_NONE } },
-	    { { 12, MINT, NULL, TEXT_DAC_SIGNAL },
-	    { 20, MUTED, "GND", TEXT_NONE } } },
-	    TEXT_DAC_NOTES },
-	{ TEXT_TOUCH_NAME, TEXT_TOUCH_TAG, TEXT_TOUCH_USE, TEXT_SLOT_NO_DRIVER,
+	    QT_TRANSLATE_NOOP("Slots", "Do not use the red wire (+5 V).\n"
+	    "It does not work with the camera module,\n"
+	    "which needs the same pins.") },
+	{ QT_TRANSLATE_NOOP("Slots", "Digital pins"), "GPIO",
+	    QT_TRANSLATE_NOOP("Slots", "Buttons, LEDs, relays"),
+	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
+	    0, ICON_BUTTON, BOTH, WIRES, QT_TRANSLATE_NOOP("Slots", "LED"),
+	    { { { 11, MINT, QT_TRANSLATE_NOOP("Slots", "330 Ω, +") },
+	    { 20, MUTED, "−" } },
+	    { { 11, MINT, QT_TRANSLATE_NOOP("Slots", "330 Ω, +") },
+	    { 20, MUTED, "−" } } },
+	    QT_TRANSLATE_NOOP("Slots",
+	    "Use the pins with numbers, but not 0, 1\n"
+	    "and 39. Relays and motors need a driver.") },
+	{ QT_TRANSLATE_NOOP("Slots", "Analog input"), "ADC",
+	    QT_TRANSLATE_NOOP("Slots", "Measure a voltage"),
+	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
+	    0, ICON_MIND, BOTH, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "Potentiometer"),
+	    { { { 19, ORANGE, QT_TRANSLATE_NOOP("Slots", "top") },
+	    { 1, MINT, QT_TRANSLATE_NOOP("Slots", "wiper") },
+	    { 20, MUTED, QT_TRANSLATE_NOOP("Slots", "bottom") } },
+	    { { 19, ORANGE, QT_TRANSLATE_NOOP("Slots", "top") },
+	    { 2, MINT, QT_TRANSLATE_NOOP("Slots", "wiper") },
+	    { 20, MUTED, QT_TRANSLATE_NOOP("Slots", "bottom") } } },
+	    QT_TRANSLATE_NOOP("Slots",
+	    "At most 3.3 V. The sound uses the CODEC\n"
+	    "pins at the right side.") },
+	{ QT_TRANSLATE_NOOP("Slots", "Analog output"), "DAC",
+	    QT_TRANSLATE_NOOP("Slots", "A voltage from 0 to 3.3 V"),
+	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
+	    0, ICON_SPEAKER, BOTH, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "Amplifier input"),
+	    { { { 12, MINT, QT_TRANSLATE_NOOP("Slots", "signal") },
+	    { 20, MUTED, "GND" } },
+	    { { 12, MINT, QT_TRANSLATE_NOOP("Slots", "signal") },
+	    { 20, MUTED, "GND" } } },
+	    QT_TRANSLATE_NOOP("Slots", "Do not connect a speaker directly:\n"
+	    "it needs an amplifier.") },
+	{ QT_TRANSLATE_NOOP("Slots", "Touch"), "TCH",
+	    QT_TRANSLATE_NOOP("Slots", "A pad in place of a button"),
+	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
 	    0, ICON_BUTTON,
-	    BOTH, WIRES, TEXT_TOUCH_DEVICE,
-	    { { { 6, MINT, NULL, TEXT_TOUCH_FOIL } },
-	    { { 6, MINT, NULL, TEXT_TOUCH_FOIL } } },
-	    TEXT_TOUCH_NOTES },
-	{ TEXT_POWER_NAME, TEXT_POWER_TAG, TEXT_POWER_USE, TEXT_SLOT_WORKS, 1,
+	    BOTH, WIRES, QT_TRANSLATE_NOOP("Slots", "Pad"),
+	    { { { 6, MINT, QT_TRANSLATE_NOOP("Slots", "foil") } },
+	    { { 6, MINT, QT_TRANSLATE_NOOP("Slots", "foil") } } },
+	    QT_TRANSLATE_NOOP("Slots", "One wire is enough, and a short one\n"
+	    "is better.") },
+	{ QT_TRANSLATE_NOOP("Slots", "Power"),
+	    QT_TRANSLATE_NOOP("Slots", "5 V"),
+	    QT_TRANSLATE_NOOP("Slots", "Input 5 V, outputs 5 and 3.3 V"),
+	    QT_TRANSLATE_NOOP("Slots", "works"), 1,
 	    ICON_BATTERY,
-	    BOTH, WIRES, TEXT_POWER_DEVICE,
-	    { { { 17, ORANGE, NULL, TEXT_POWER_PLUS },
-	    { 20, MUTED, "−", TEXT_NONE } },
-	    { { 17, ORANGE, NULL, TEXT_POWER_PLUS },
-	    { 20, MUTED, "−", TEXT_NONE } } },
-	    TEXT_POWER_NOTES },
+	    BOTH, WIRES, QT_TRANSLATE_NOOP("Slots", "5 V supply"),
+	    { { { 17, ORANGE, QT_TRANSLATE_NOOP("Slots", "+5 V") },
+	    { 20, MUTED, "−" } },
+	    { { 17, ORANGE, QT_TRANSLATE_NOOP("Slots", "+5 V") },
+	    { 20, MUTED, "−" } } },
+	    QT_TRANSLATE_NOOP("Slots", "IN is the only input, exactly 5 V.\n"
+	    "3V and 5V are outputs for modules:\n"
+	    "do not connect a supply to them.") },
 };
 
 static const struct port *
@@ -205,19 +249,19 @@ slot_port(enum side side, size_t index)
 const char *
 port_name(int port)
 {
-	return lang_text(find_port(port)->name);
+	return translate("Slots", find_port(port)->name);
 }
 
 const char *
 port_use(int port)
 {
-	return lang_text(find_port(port)->use);
+	return translate("Slots", find_port(port)->use);
 }
 
 const char *
 port_tag(int port)
 {
-	return lang_text(find_port(port)->tag);
+	return translate("Slots", find_port(port)->tag);
 }
 
 enum icon
@@ -291,9 +335,9 @@ draw_wires(enum side side, const struct port *port, int y)
 	const int screen = side == SIDE_RIGHT ? LEFT : LEFT + PLATE - SCREEN;
 
 	centered(SMALL, side == SIDE_RIGHT ? LEFT + 30 : LEFT + PLATE - 30, y,
-	    T(PLAN_SCREEN), MUTED);
+	    translate("Slots", "screen"), MUTED);
 	centered(SMALL, side == SIDE_RIGHT ? LEFT + PLATE - 26 : LEFT + 26, y,
-	    T(PLAN_BACK), MUTED);
+	    translate("Slots", "back"), MUTED);
 	panel_round(LEFT, top, PLATE, height, 12, CARD);
 	panel_round(screen, top + 12, SCREEN - 4, height - 24, 5, BLACK);
 	for (int pin = 1; pin <= PINS; pin++) {
@@ -325,7 +369,7 @@ draw_wires(enum side side, const struct port *port, int y)
 		const int box = top + (height - size) / 2;
 
 		panel_round(BOX, box, LEFT + WIDE - BOX, size, 14, CARD);
-		centered(SMALL, (BOX + LEFT + WIDE) / 2, box + 8, lang_text(port->device),
+		centered(SMALL, (BOX + LEFT + WIDE) / 2, box + 8, translate("Slots", port->device),
 		    CREAM);
 		for (int i = 0; i < count; i++) {
 			const struct wire *w = &wires[order[i]];
@@ -347,8 +391,8 @@ draw_wires(enum side side, const struct port *port, int y)
 			    (up ? from[i] - to : to - from[i]) + 3, w->color);
 			panel_fill(lane, to, BOX - lane + 2, 3, w->color);
 			panel_round(BOX - 4, to - 5, 13, 13, 6, w->color);
-			panel_text(SMALL, BOX + 18, to - 9, 130, w->label != NULL ?
-			    w->label : lang_text(w->text), CREAM);
+			panel_text(SMALL, BOX + 18, to - 9, 130, translate("Slots",
+			    w->end), CREAM);
 		}
 	}
 	return top + height + 12;
@@ -417,11 +461,16 @@ warning(int y, int camera)
 	panel_round(LEFT, y, WIDE, height, 18, CARD);
 	panel_round(LEFT, y + 14, 4, height - 28, 2, ORANGE);
 	panel_icon(ICON_WARNING, 46, y + 14, ORANGE);
-	panel_text(BOLD, 88, y + 14, 350, camera ? T(WARN_CAMERA) :
-	    T(WARN_POWER), ORANGE);
+	panel_text(BOLD, 88, y + 14, 350, camera ?
+	    translate("Slots", "Do not unplug a live camera") :
+	    translate("Slots", "Turn the board off first"), ORANGE);
 	(void)lines(48, y + 46, camera ?
-	    T(WARN_CAMERA_TEXT) :
-	    T(WARN_POWER_TEXT), CREAM);
+	    translate("Slots", "You can plug it in live, but not unplug it.\n"
+	    "It is safer to turn the board off: a short\n"
+	    "press on the button right of the USB port.") :
+	    translate("Slots", "Short press on the button right of USB.\n"
+	    "Without USB the battery still powers it.\n"
+	    "Signals are 3.3 V, and 5 V can burn them."), CREAM);
 	return y + height + 14;
 }
 
@@ -433,20 +482,27 @@ slot_draw_port(enum side side, int number, int y)
 	y = warning(y, port->drawing == CAMERA_PLAN);
 	if (port->drawing == WIRES) {
 		y = lines(LEFT, y, side == SIDE_RIGHT ?
-		    T(PLAN_RIGHT) :
-		    T(PLAN_LEFT), MUTED) + 10;
+		    translate("Slots",
+		    "Turn the right side of the board to you,\n"
+		    "with the orange button on top:") :
+		    translate("Slots",
+		    "Turn the left side of the board to you,\n"
+		    "with the orange button on top:"), MUTED) + 10;
 		y = draw_wires(side, port, y);
 	} else {
 		y = lines(LEFT, y, side == SIDE_RIGHT ?
-		    T(PLAN_MODULE_RIGHT) :
-		    T(PLAN_MODULE_LEFT), MUTED);
+		    translate("Slots",
+		    "The screen to you, the module at the right:") :
+		    translate("Slots",
+		    "The screen to you, the module at the left:"), MUTED);
 		y = draw_module(side, port->drawing, y);
 	}
-	y = lines(LEFT, y, lang_text(port->notes), CREAM) + 8;
+	y = lines(LEFT, y, translate("Slots", port->notes), CREAM) + 8;
 	{
-		const int x = panel_text(SMALL, LEFT, y, 100, T(SLOT_NOW), MUTED);
+		const int x = panel_text(SMALL, LEFT, y, 100,
+		    translate("Slots", "Now: "), MUTED);
 
-		panel_text(SMALL, x, y, LEFT + WIDE - x, lang_text(port->state),
+		panel_text(SMALL, x, y, LEFT + WIDE - x, translate("Slots", port->state),
 		    port->works ? MINT : SAND);
 	}
 	return y + LINE + 8;
@@ -456,6 +512,7 @@ int
 slot_draw_button(int y)
 {
 	draw_case(240 - CASE / 2, y + 16, 1);
-	centered(SMALL, 240, y + 16 + CASE / 2 - 11, T(BUTTON_PRESS), CREAM);
+	centered(SMALL, 240, y + 16 + CASE / 2 - 11,
+	    translate("Slots", "Press"), CREAM);
 	return y + CASE + 36;
 }

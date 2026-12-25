@@ -14,7 +14,6 @@
 
 #include "camera.h"
 #include "device.h"
-#include "lang.h"
 #include "mosaico-spark.h"
 #include "mosaico-spark-words.h"
 #include "panel.h"
@@ -46,14 +45,14 @@ static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
 
-/* The pictures with words, for each language in the order of lang/. */
+/* The pictures with words, for each language in the order of enum language. */
 #define WORDS(l) { eqml_words_node_##l##Hello, eqml_words_node_##l##Free, \
 	eqml_words_node_##l##Deaf, eqml_words_node_##l##Talk, \
 	eqml_words_node_##l##Aim, eqml_words_node_##l##Wait, \
 	eqml_words_node_##l##None, eqml_words_node_##l##Shot, \
 	eqml_words_node_##l##Use, eqml_words_node_##l##Retake }
-static const size_t words[LANG_COUNT][10] = {
-	[LANG_RU] = WORDS(ru), [LANG_EN] = WORDS(en)
+static const size_t words[LANGUAGE_COUNT][10] = {
+	[LANGUAGE_RU] = WORDS(ru), [LANGUAGE_EN] = WORDS(en)
 };
 static const size_t word_places[10] = { N(sayHello), N(sayFree), N(sayDeaf),
 	N(doTalk), N(aim), N(cameraWait), N(cameraNone), N(doShot), N(doUse),
@@ -165,7 +164,7 @@ show_words(void)
 {
 	for (size_t i = 0; i < COUNT(word_places); i++)
 		if (eqml_ui_set_bitmap(spark.ui, word_places[i],
-		    eqml_words.program->nodes[words[lang_now][i]].bitmap) == -1)
+		    eqml_words.program->nodes[words[settings.language][i]].bitmap) == -1)
 			spark.error = 1;
 }
 

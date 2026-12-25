@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #include "device.h"
-#include "lang.h"
+#include "translate.h"
 #include "panel.h"
 #include "say.h"
 #include "settings.h"
@@ -52,14 +52,19 @@
 enum state { ASKING, CONFIRM, WORKING, ANSWERED };
 enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK, QUIET };
 
-static const enum text questions[] = {
-	TEXT_ASK_FEEL, TEXT_ASK_BATTERY,
-	TEXT_ASK_WIFI, TEXT_ASK_MEMORY,
-	TEXT_ASK_LOG, TEXT_ASK_DARKER
+static const char *const questions[] = {
+	QT_TRANSLATE_NOOP("Talk", "How do you feel?"),
+	    QT_TRANSLATE_NOOP("Talk", "How much battery is left?"),
+	QT_TRANSLATE_NOOP("Talk", "Is the Wi-Fi signal good?"),
+	    QT_TRANSLATE_NOOP("Talk", "Do you have enough memory?"),
+	QT_TRANSLATE_NOOP("Talk", "What is new in the log?"),
+	    QT_TRANSLATE_NOOP("Talk", "Make the screen darker")
 };
-static const enum text photo_questions[] = {
-	TEXT_PHOTO_WHAT, TEXT_PHOTO_WRONG,
-	TEXT_PHOTO_READ, TEXT_PHOTO_HOW
+static const char *const photo_questions[] = {
+	QT_TRANSLATE_NOOP("Talk", "What is this?"),
+	    QT_TRANSLATE_NOOP("Talk", "What is wrong here?"),
+	QT_TRANSLATE_NOOP("Talk", "Read the text"),
+	    QT_TRANSLATE_NOOP("Talk", "How does it work?")
 };
 
 static struct {
@@ -243,9 +248,11 @@ ask(const char *question, uint64_t now)
 	(void)snprintf(rate, sizeof(rate), "%d", RATE);
 	(void)snprintf(note, sizeof(note), "%s", "SPARK_ROLE_NOTE=");
 	(void)snprintf(note + strlen(note), sizeof(note) - strlen(note),
-	    T(ROLE_NOTE), settings.humor);
+	    /*: This is for the model. Name the language of the translation. */
+	    translate("Talk", "Always answer in English. Humor: %d of 100."),
+	    settings.humor);
 	(void)snprintf(language, sizeof(language), "SPARK_LANGUAGE=%s",
-	    lang_code());
+	    settings_language());
 	config_string("keyEnv", key, 64);
 	length = strlen(key);
 	key[length++] = '=';
@@ -254,7 +261,7 @@ ask(const char *question, uint64_t now)
 		close_fd(&in[0]);
 		close_fd(&in[1]);
 		explicit_memset(key, 0, sizeof(key));
-		fail(T(FAIL_NO_KEY));
+		fail(translate("Talk", "I found no key for the model."));
 		return;
 	}
 	t.child = vfork();
@@ -273,7 +280,8 @@ ask(const char *question, uint64_t now)
 	t.input = in[1];
 	t.output = out[0];
 	if (t.child == -1) {
-		fail(T(FAIL_MEMORY));
+		fail(translate("Talk",
+		    "There was not enough memory to think."));
 		return;
 	}
 	(void)fcntl(t.output, F_SETFL, O_NONBLOCK);
@@ -281,7 +289,7 @@ ask(const char *question, uint64_t now)
 	if (question != NULL) {
 		(void)snprintf(t.question, sizeof(t.question), "%s", question);
 		if (dprintf(t.input, "%s\n", question) < 0) {
-			fail(T(FAIL_START));
+			fail(translate("Talk", "I cannot start Spark."));
 			return;
 		}
 	}
@@ -415,7 +423,8 @@ record(uint64_t now)
 		const int loud = loudness(data, (size_t)length);
 
 		if (write(t.voice, data, (size_t)length) != length) {
-			fail(T(FAIL_SPACE));
+			fail(translate("Talk",
+			    "There was no room for the recording."));
 			return;
 		}
 		t.recorded += (size_t)length;
@@ -464,24 +473,41 @@ take_event(char *line, uint64_t now)
 {
 	static const struct {
 		const char *reason;
-		enum text text;
+		const char *text;
 	} failures[] = {
-		{ "key", TEXT_FAIL_KEY },
-		{ "limit", TEXT_FAIL_LIMIT },
-		{ "network", TEXT_FAIL_NETWORK },
-		{ "voice", TEXT_FAIL_VOICE },
-		{ "photo", TEXT_FAIL_PHOTO },
-		{ "speech", TEXT_FAIL_SPEECH },
-		{ "model", TEXT_FAIL_MODEL }
+		{ "key",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "The key does not work. Check it.") },
+		{ "limit",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "The model is busy. Ask a little later.") },
+		{ "network",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "I cannot reach the model. Check the network.") },
+		{ "voice",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "The server cannot recognize speech. Touch a question.") },
+		{ "photo",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "I cannot read the photo. Take another one.") },
+		{ "speech",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "I did not hear that. Please say it again.") },
+		{ "model",
+		    QT_TRANSLATE_NOOP("Talk",
+		    "The answer made no sense. Ask again.") }
 	};
 	static const struct {
 		const char *name;
-		enum text title;
+		const char *title;
 	} readings[] = {
-		{ "state", TEXT_READ_STATE }, { "battery", TEXT_READ_BATTERY },
-		{ "motion", TEXT_READ_MOTION }, { "wifi", TEXT_READ_WIFI },
-		{ "storage", TEXT_READ_STORAGE },
-		{ "programs", TEXT_READ_PROGRAMS }, { "log", TEXT_READ_LOG }
+		{ "state", QT_TRANSLATE_NOOP("Talk", "Load and memory") },
+		    { "battery", QT_TRANSLATE_NOOP("Talk", "Battery") },
+		{ "motion", QT_TRANSLATE_NOOP("Talk", "Motion and compass") },
+		    { "wifi", "Wi-Fi" },
+		{ "storage", QT_TRANSLATE_NOOP("Talk", "Storage") },
+		{ "programs", QT_TRANSLATE_NOOP("Talk", "Programs") }, { "log",
+		    QT_TRANSLATE_NOOP("Talk", "Kernel log") }
 	};
 	const char *kind = next_field(&line);
 
@@ -496,7 +522,7 @@ take_event(char *line, uint64_t now)
 		/* The configuration has its titles in one language only. */
 		for (size_t i = 0; i < COUNT(readings); i++)
 			if (strcmp(name, readings[i].name) == 0)
-				title = lang_text(readings[i].title);
+				title = translate("Talk", readings[i].title);
 		if ((size_t)t.step_count > last) {
 			memmove(t.steps[0], t.steps[1], last * sizeof(t.steps[0]));
 			t.step_count = (int)last;
@@ -524,10 +550,10 @@ take_event(char *line, uint64_t now)
 	} else if (strcmp(kind, "failed") == 0) {
 		for (size_t i = 0; i < COUNT(failures); i++)
 			if (strcmp(line, failures[i].reason) == 0) {
-				fail(lang_text(failures[i].text));
+				fail(translate("Talk", failures[i].text));
 				return;
 			}
-		fail(T(FAIL_SETUP));
+		fail(translate("Talk", "The setup of Spark is wrong."));
 	}
 }
 
@@ -561,7 +587,7 @@ hear_child(uint64_t now)
 		return;
 	/* The end of the program. */
 	if (t.state == WORKING)
-		fail(T(FAIL_END));
+		fail(translate("Talk", "I lost my thought. Ask again."));
 	else {
 		if (t.speaking)
 			t.silent_at = now;
@@ -607,11 +633,13 @@ network_text(char *text, size_t size)
 	    t.last.received - t.base.received;
 
 	if (t.network == WAITS)
-		(void)snprintf(text, size, T(NET_WAITS),
+		(void)snprintf(text, size, translate("Talk", "Waiting · %d s"),
 		    (int)((t.traffic_at - t.moved_at) / 1000));
 	else
-		(void)snprintf(text, size, t.network == SENDS ? T(NET_SENDS) :
-		    T(NET_GETS), (int)((bytes + 1023) / 1024));
+		(void)snprintf(text, size, t.network == SENDS ?
+		    translate("Talk", "Sending · %d KB") :
+		    translate("Talk", "Receiving · %d KB"), (int)((bytes +
+		    1023) / 1024));
 }
 
 /* Another player has no such file, so regard it as playing. */
@@ -709,30 +737,36 @@ draw_asking(void)
 		int width = t.level * 60 / least;
 
 		width = width < 8 ? 8 : width > 200 ? 200 : width;
-		centered(y - 4, t.lost ? T(LISTEN_LOST) :
-		    t.photo ? T(LISTEN_PHOTO) :
-		    T(LISTEN), MUTED);
+		centered(y - 4, t.lost ?
+		    translate("Talk",
+		    "The photo is lost. Ask about the board:") :
+		    t.photo ?
+		    translate("Talk", "Ask about the photo, or touch:") :
+		    translate("Talk", "I am listening. Or touch a question:"),
+		    MUTED);
 		panel_round(240 - width / 2, y + 22, width, 6, 3, ORANGE);
 	} else {
-		centered(y, settings.microphone ? T(TOUCH_TO_ASK) :
-		    T(MICROPHONE_OFF), MUTED);
+		centered(y, settings.microphone ?
+		    translate("Talk", "Touch a question:") :
+		    translate("Talk",
+		    "The microphone is off. Touch a question:"), MUTED);
 	}
 	y = 326;
 	for (int i = 0; i < 2; i++, y += 42) {
-		const enum text *list = t.photo ? photo_questions : questions;
+		const char *const *list = t.photo ? photo_questions : questions;
 		const int n = (int)((t.first + (unsigned int)i) % (t.photo ?
 		    COUNT(photo_questions) : COUNT(questions)));
 		const int on = zone(LEFT, y - 2, WIDE, 42, PICK, n);
 
 		panel_round(LEFT, y, WIDE, 38, 14, on ? CARD_ON : CARD);
-		centered(y + 9, lang_text(list[n]), CREAM);
+		centered(y + 9, translate("Talk", list[n]), CREAM);
 	}
 	if (t.microphone != -1) {
-		button(LEFT, 268, T(SEND), FINISH, 1);
-		button(306, 146, T(CANCEL), LEAVE, 0);
+		button(LEFT, 268, translate("Talk", "Send"), FINISH, 1);
+		button(306, 146, translate("Talk", "Cancel"), LEAVE, 0);
 	} else {
-		button(LEFT, 268, T(DO_TALK), AGAIN, 1);
-		button(306, 146, T(CLOSE), LEAVE, 0);
+		button(LEFT, 268, translate("Talk", "Talk"), AGAIN, 1);
+		button(306, 146, translate("Talk", "Close"), LEAVE, 0);
 	}
 }
 
@@ -742,19 +776,24 @@ draw_confirm(void)
 	char text[160], server[64];
 
 	if (t.picked != NULL)
-		(void)snprintf(text, sizeof(text), "%s", T(SEND_PHOTO));
+		(void)snprintf(text, sizeof(text), "%s",
+		    translate("Talk", "Send the photo?"));
 	else
-		(void)snprintf(text, sizeof(text), t.photo ? T(SEND_BOTH) :
-		    T(SEND_VOICE),
+		(void)snprintf(text, sizeof(text), t.photo ?
+		    translate("Talk", "Send the photo and %d s of voice?") :
+		    translate("Talk", "Send the recording, %d s?"),
 		    (int)((t.recorded + RATE / 2) / RATE));
 	panel_text(BOLD, 240 - panel_text_width(BOLD, text) / 2, 296, WIDE, text,
 	    CREAM);
 	talk_server(server, sizeof(server));
-	(void)snprintf(text, sizeof(text), T(RECIPIENT), server);
+	(void)snprintf(text, sizeof(text), translate("Talk", "It goes to %s."),
+	    server);
 	centered(334, text, MUTED);
-	centered(334 + LINE, T(RECIPIENT_READS), MUTED);
-	button(LEFT, 268, T(SEND), SEND, 1);
-	button(306, 146, T(NOT_NOW), LEAVE, 0);
+	centered(334 + LINE,
+	    translate("Talk", "The model can read the board's sensors."),
+	    MUTED);
+	button(LEFT, 268, translate("Talk", "Send"), SEND, 1);
+	button(306, 146, translate("Talk", "No"), LEAVE, 0);
 }
 
 static void
@@ -771,11 +810,13 @@ draw_working(void)
 		panel_text(SMALL, LEFT + 30, y, WIDE - 30, t.steps[i], CREAM);
 	}
 	panel_text(SMALL, LEFT, y, WIDE, t.question[0] == '\0' ?
-	    T(HEARING) : t.photo ? T(LOOKING) : T(THINKING), ORANGE);
+	    translate("Talk", "Reading the words…") : t.photo ?
+	    translate("Talk", "Looking at the photo…") :
+	    translate("Talk", "Thinking…"), ORANGE);
 	network_text(text, sizeof(text));
 	panel_text(SMALL, LEFT + WIDE - panel_text_width(SMALL, text), y, WIDE,
 	    text, MUTED);
-	button(106, 268, T(CANCEL), LEAVE, 0);
+	button(106, 268, translate("Talk", "Cancel"), LEAVE, 0);
 }
 
 static void
@@ -785,7 +826,7 @@ draw_answer(void)
 
 	if (t.speaking && t.reserve < 100) {
 		const int x = panel_text(SMALL, LEFT, 284, WIDE,
-		    T(SPEECH_LOADS), ORANGE) + 14;
+		    translate("Talk", "Loading speech…"), ORANGE) + 14;
 		const int width = LEFT + WIDE - x;
 
 		panel_round(x, 291, width, 8, 4, CARD_ON);
@@ -793,7 +834,8 @@ draw_answer(void)
 		    ORANGE);
 	} else if (t.mute || t.question[0] != '\0')
 		(void)panel_text(SMALL, LEFT, 284, WIDE, t.mute ?
-		    T(SPEECH_NONE) : t.question,
+		    translate("Talk", "There is no voice now, please read:") :
+		    t.question,
 		    MUTED);
 	panel_clip(ANSWER_TOP, BUTTONS - 8);
 	t.height = paragraph(ANSWER_TOP - t.scroll, t.answer, CREAM, 100) +
@@ -803,11 +845,12 @@ draw_answer(void)
 		    (t.height - room), 4, 30, 2, CARD_ON);
 	panel_clip(TALK_TOP, 480);
 	if (t.speaking)
-		button(LEFT, 268, T(STOP), QUIET, 1);
+		button(LEFT, 268, translate("Talk", "Stop"), QUIET, 1);
 	else
-		button(LEFT, 268, t.failed ? T(REPEAT) : T(NEXT_QUESTION), AGAIN,
+		button(LEFT, 268, t.failed ? translate("Talk", "Try again") :
+		    translate("Talk", "Ask again"), AGAIN,
 		    1);
-	button(306, 146, T(CLOSE), LEAVE, 0);
+	button(306, 146, translate("Talk", "Close"), LEAVE, 0);
 }
 
 static void
@@ -823,12 +866,12 @@ act(const struct zone *z, uint64_t now)
 	case PICK:
 		t.first += 2;
 		if (!t.photo) {
-			ask(lang_text(questions[z->value]), now);
+			ask(translate("Talk", questions[z->value]), now);
 			break;
 		}
 		stop_recording();
 		(void)unlink(TALK_VOICE);
-		t.picked = lang_text(photo_questions[z->value]);
+		t.picked = translate("Talk", photo_questions[z->value]);
 		if (!settings.ask_outside) {
 			ask(t.picked, now);
 			break;
@@ -937,7 +980,7 @@ talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 			hear_child(now);
 	}
 	if (t.state == WORKING && now >= t.until)
-		fail(T(FAIL_TIME));
+		fail(translate("Talk", "This takes too long. Ask again."));
 	if (t.state == WORKING && now >= t.traffic_at)
 		look_at_traffic(now);
 	if (t.speaking && now >= t.look_at)

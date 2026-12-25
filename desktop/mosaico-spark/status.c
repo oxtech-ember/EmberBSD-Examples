@@ -9,7 +9,7 @@
 #include <time.h>
 
 #include "device.h"
-#include "lang.h"
+#include "translate.h"
 #include "mosaico-spark.h"
 #include "panel.h"
 #include "status.h"
@@ -163,7 +163,7 @@ draw_traffic(void)
 	    { 0, 6 } },
 	    { { 5, 13 }, { 10, 7 }, { 7, 7 }, { 7, 0 }, { 3, 0 }, { 3, 7 },
 	    { 0, 7 } } };
-	const char *const unit = T(KB_PER_SECOND);
+	const char *const unit = translate("Status", "KB/s");
 	const unsigned int rates[2] = { s.up, s.down };
 	int x = TRAFFIC_WIDTH, widths[2];
 	char text[2][12];

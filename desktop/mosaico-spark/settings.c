@@ -11,7 +11,8 @@
 #include <string.h>
 
 #include "device.h"
-#include "lang.h"
+#include "mosaico-spark-ts.h"
+#include "translate.h"
 #include "panel.h"
 #include "settings.h"
 #include "talk.h"
@@ -59,7 +60,13 @@ static const struct {
 	{ "right", &settings.slots[SIDE_RIGHT], PORT_LAST },
 	{ "brightness", &settings.brightness, 100 },
 	{ "sleep", &settings.sleep, 3 },
-	{ "language", &lang_now, LANG_COUNT - 1 }
+	{ "language", &settings.language, LANGUAGE_COUNT - 1 }
+};
+/* Each name is in its own language, so that everyone finds it. */
+static const struct {
+	const char *code, *name;
+} languages[LANGUAGE_COUNT] = {
+	[LANGUAGE_RU] = { "ru", "Русский" }, [LANGUAGE_EN] = { "en", "English" }
 };
 static const uint64_t sleep_ms[] = { 60000, 300000, 900000, 0 };
 
@@ -88,6 +95,20 @@ static struct {
 } s = { .pressed = -1, .glide_at = NEVER, .redraw_at = NEVER,
     .restart_at = NEVER };
 
+const char *
+settings_language(void)
+{
+	return languages[settings.language].code;
+}
+
+static void
+use_language(void)
+{
+	/* The texts in the program are English, so that this has no file. */
+	(void)eqml_set_language(&eqml_spark_translations,
+	    settings.language == LANGUAGE_EN ? NULL : settings_language());
+}
+
 void
 settings_load(void)
 {
@@ -104,6 +125,7 @@ settings_load(void)
 		volume = 1;
 		(void)fclose(f);
 	}
+	use_language();
 	/* A dark screen would hide the way to make it light. */
 	if (settings.brightness < 10)
 		settings.brightness = 10;
@@ -342,34 +364,53 @@ button(int x, int y, int width, const char *label, enum action action,
 static void
 draw_menu(void)
 {
-	static const enum text times[] = { TEXT_MENU_SLEEP_1,
-	    TEXT_MENU_SLEEP_5, TEXT_MENU_SLEEP_15, TEXT_MENU_SLEEP_NEVER };
+	static const char *const times[] =
+	    { QT_TRANSLATE_NOOP("Settings", "Dark after a minute"),
+	    QT_TRANSLATE_NOOP("Settings", "Dark after 5 minutes"),
+	    QT_TRANSLATE_NOOP("Settings", "Dark after 15 minutes"),
+	    QT_TRANSLATE_NOOP("Settings", "Always on") };
 	char text[96];
-	int y = begin(T(MENU_TITLE));
+	int y = begin(translate("Settings", "Settings", "title"));
 
-	menu_row(&y, ICON_WIFI, "Wi-Fi", !wifi.available ? T(MENU_RADIO) :
-	    wifi.connected ? wifi.name : T(MENU_OFFLINE), WIFI);
-	(void)snprintf(text, sizeof(text), T(MENU_SENSES),
-	    settings.camera ? T(CAMERA_SEES) : T(CAMERA_SHUT),
-	    settings.microphone ? T(MICROPHONE_HEARS) : T(MICROPHONE_DEAF));
-	menu_row(&y, ICON_EYE, T(SENSES_TITLE), text, SENSES);
-	(void)snprintf(text, sizeof(text), settings.aloud ? T(MENU_ALOUD) :
-	    T(MENU_SILENT), settings.humor);
-	menu_row(&y, ICON_SPEAKER, T(VOICE_TITLE), text, VOICE);
-	menu_row(&y, ICON_BUTTON, T(BUTTON_TITLE), settings.button ?
-	    T(MENU_BUTTON_PHOTO) : T(MENU_BUTTON_TALK), BUTTON);
+	menu_row(&y, ICON_WIFI, "Wi-Fi", !wifi.available ?
+	    translate("Settings", "The radio does not answer") :
+	    wifi.connected ? wifi.name : translate("Settings", "Not connected"),
+	    WIFI);
+	(void)snprintf(text, sizeof(text),
+	    translate("Settings", "Camera %s · microphone %s"),
+	    settings.camera ? translate("Settings", "on", "camera") :
+	    translate("Settings", "off", "camera"),
+	    settings.microphone ? translate("Settings", "on", "microphone") :
+	    translate("Settings", "off", "microphone"));
+	menu_row(&y, ICON_EYE, translate("Settings", "Eyes and ears", "title"),
+	    text, SENSES);
+	(void)snprintf(text, sizeof(text), settings.aloud ?
+	    translate("Settings", "Answers aloud · humor %d %%") :
+	    translate("Settings", "Answers in text · humor %d %%"),
+	    settings.humor);
+	menu_row(&y, ICON_SPEAKER,
+	    translate("Settings", "Voice and character", "title"), text, VOICE);
+	menu_row(&y, ICON_BUTTON,
+	    translate("Settings", "Orange button", "title"), settings.button ?
+	    translate("Settings", "Takes a photo") :
+	    translate("Settings", "Listens to a question"), BUTTON);
 	talk_model(text, sizeof(text));
-	menu_row(&y, ICON_MIND, T(MIND_TITLE), !s.ready ? T(MENU_NO_KEY) :
+	menu_row(&y, ICON_MIND, translate("Settings", "Mind", "title"),
+	    !s.ready ? translate("Settings", "It needs a key for the model") :
 	    text, MIND);
-	menu_row(&y, ICON_GLOBE, T(LANGUAGE_ROW), T(LANGUAGE_NAME), LANGUAGE);
-	menu_row(&y, ICON_SUN, T(SCREEN_TITLE), lang_text(
+	menu_row(&y, ICON_GLOBE, translate("Settings", "Language"),
+	    languages[settings.language].name, LANGUAGE);
+	menu_row(&y, ICON_SUN, translate("Settings", "Screen", "title"),
+	    translate("Settings",
 	    times[settings.sleep]), SCREEN);
 	if (s.power.percent >= 0)
-		(void)snprintf(text, sizeof(text), T(MENU_BATTERY),
+		(void)snprintf(text, sizeof(text),
+		    translate("Settings", "Battery %d %%%s"),
 		    s.power.percent, s.power.milliamps > 0 ?
-		    T(CHARGING) : "");
-	menu_row(&y, ICON_BATTERY, T(DEVICE_TITLE), s.power.percent >= 0 ? text :
-	    T(MENU_DEVICE), DEVICE);
+		    translate("Settings", ", charging") : "");
+	menu_row(&y, ICON_BATTERY, translate("Settings", "Device", "title"),
+	    s.power.percent >= 0 ? text :
+	    translate("Settings", "Version and battery"), DEVICE);
 	end(y);
 }
 
@@ -383,24 +424,28 @@ static void
 draw_wifi(void)
 {
 	char name[33];
-	int y = begin(T(WIFI_TITLE));
+	int y = begin(translate("Settings", "Wi-Fi", "title"));
 
 	if (wifi.connected) {
 		panel_round(LEFT, y, WIDE, 76, 18, CARD);
 		panel_icon(ICON_CHECK, 46, y + 24, MINT);
 		panel_text(BOLD, 92, y + 14, 340, wifi.name, CREAM);
 		panel_text(SMALL, 92, y + 42, 340, wifi.address[0] != '\0' ?
-		    wifi.address : T(WIFI_NO_ADDRESS), MUTED);
+		    wifi.address :
+		    translate("Settings", "Waiting for an address"), MUTED);
 		y += 90;
 	}
 	panel_text(SMALL, LEFT, y + 4, WIDE, !wifi.available ?
-	    T(WIFI_DEAD) : wifi.scanning ? T(WIFI_SCANS) :
-	    wifi.count == 0 ? T(WIFI_EMPTY) : T(WIFI_NEAR), MUTED);
+	    translate("Settings", "wpa_supplicant does not answer") :
+	    wifi.scanning ? translate("Settings", "Looking for networks…") :
+	    wifi.count == 0 ? translate("Settings", "No networks here") :
+	    translate("Settings", "Near you"), MUTED);
 	if (!wifi.scanning && zone(320, y - 10, 160, 48, AGAIN, 0, NULL))
 		panel_round(330, y - 6, 130, 36, 14, CARD_ON);
 	if (!wifi.scanning)
-		panel_text(SMALL, 452 - panel_text_width(SMALL, T(WIFI_REFRESH)),
-		    y + 4, 120, T(WIFI_REFRESH), ORANGE);
+		panel_text(SMALL, 452 - panel_text_width(SMALL,
+		    translate("Settings", "Refresh")),
+		    y + 4, 120, translate("Settings", "Refresh"), ORANGE);
 	y += 38;
 	for (size_t i = 0; i < wifi.count; i++) {
 		const struct wifi_network *n = &wifi.networks[i];
@@ -417,7 +462,8 @@ draw_wifi(void)
 		panel_text(BOLD, 92, y + 16, known ? 290 : 180, name,
 		    known ? CREAM : MUTED);
 		if (!known)
-			panel_text(SMALL, 330, y + 19, 100, T(WIFI_UNKNOWN), MUTED);
+			panel_text(SMALL, 330, y + 19, 100,
+			    translate("Settings", "not for me"), MUTED);
 		else if (n->security != WIFI_OPEN)
 			panel_icon(ICON_LOCK, 408, y + 16, MUTED);
 		y += 68;
@@ -454,7 +500,8 @@ draw_password(void)
 			break;
 	}
 	if (length == 0)
-		panel_text(SMALL, 56, 109, 190, T(PASSWORD), MUTED);
+		panel_text(SMALL, 56, 109, 190,
+		    translate("Settings", "Password"), MUTED);
 	panel_fill(panel_text(BOLD, 46, 107, 200, text, CREAM) + 2, 106, 2, 28,
 	    ORANGE);
 	explicit_memset(text, 0, sizeof(text));
@@ -467,12 +514,14 @@ draw_password(void)
 
 		panel_round(302, 92, 150, 56, 16, !enough ? CARD :
 		    on ? CREAM : ORANGE);
-		panel_text(BOLD, 302 + (150 - panel_text_width(BOLD, T(PASSWORD_ENTER))) /
-		    2, 107, 150, T(PASSWORD_ENTER), enough ? INK : MUTED);
+		panel_text(BOLD, 302 + (150 - panel_text_width(BOLD,
+		    translate("Settings", "Join"))) /
+		    2, 107, 150, translate("Settings", "Join"), enough ? INK :
+		    MUTED);
 	}
 	panel_text(SMALL, LEFT, 162, WIDE, enough ?
-	    T(PASSWORD_STAYS) :
-	    T(PASSWORD_SHORT), MUTED);
+	    translate("Settings", "The password stays on this device.") :
+	    translate("Settings", "At least 8 characters."), MUTED);
 	for (int row = 0; row < 4; row++) {
 		const int count = (int)strlen(keys[row]), y = 192 + row * 58;
 		const int x = (480 - count * 47) / 2;
@@ -506,8 +555,9 @@ draw_password(void)
 	    "#+=") / 2, 436, 100, s.symbols ? "abc" : "#+=", CREAM);
 	panel_round(122, 424, 352, 50, 10, zone(120, 421, 360, 59, SPACE, 0,
 	    NULL) ? CARD_ON : CARD);
-	panel_text(SMALL, 298 - panel_text_width(SMALL, T(SPACE_KEY)) / 2, 438, 200,
-	    T(SPACE_KEY), MUTED);
+	panel_text(SMALL, 298 - panel_text_width(SMALL,
+	    translate("Settings", "space")) / 2, 438, 200,
+	    translate("Settings", "space"), MUTED);
 }
 
 static void
@@ -517,7 +567,7 @@ draw_join(void)
 	int y = 250;
 
 	wifi_label(&s.network, name);
-	head(TITLE_FONT, T(JOIN_TITLE));
+	head(TITLE_FONT, translate("Settings", "Connection", "title"));
 	panel_clip(HEAD, END);
 	panel_fill(0, HEAD, 480, END - HEAD, BG);
 	panel_icon(ICON_WIFI, 226, 140, wifi.join == WIFI_JOINED ? MINT :
@@ -525,50 +575,73 @@ draw_join(void)
 	panel_text(BOLD, 240 - panel_text_width(BOLD, name) / 2, 186, 420, name,
 	    CREAM);
 	if (wifi.join == WIFI_JOINING) {
-		middle(&y, T(JOIN_TRIES));
+		middle(&y,
+		    translate("Settings",
+		    "Knocking. Ten seconds are usually enough."));
 	} else if (wifi.join == WIFI_REFUSED) {
-		middle(&y, T(JOIN_REFUSED));
-		button(106, 390, 268, T(JOIN_RETRY), REMEMBER, 1);
+		middle(&y,
+		    translate("Settings",
+		    "No entry. The password is probably wrong.\n"
+		    "I go back to the last network."));
+		button(106, 390, 268, translate("Settings", "Try again"),
+		    REMEMBER, 1);
 	} else if (s.remembered) {
-		middle(&y, s.remembered == 1 ? T(JOIN_SAVED) :
-		    T(JOIN_NOT_SAVED));
-		button(106, 390, 268, T(DONE), BACK, 1);
+		middle(&y, s.remembered == 1 ?
+		    translate("Settings", "Saved. Next time I will find it.") :
+		    translate("Settings",
+		    "Connected, but I could not save it."));
+		button(106, 390, 268, translate("Settings", "Done"), BACK, 1);
 	} else {
-		middle(&y, T(JOIN_QUESTION));
-		button(LEFT, 390, 130, T(NOT_NOW), BACK, 0);
-		button(172, 390, 280, T(JOIN_SAVE), REMEMBER, 1);
+		middle(&y,
+		    translate("Settings",
+		    "I am online. Shall I save the network\n"
+		    "and join it after a restart?"));
+		button(LEFT, 390, 130, translate("Settings", "No"), BACK, 0);
+		button(172, 390, 280, translate("Settings", "Save"), REMEMBER,
+		    1);
 	}
 }
 
 static void
 draw_voice(void)
 {
-	int y = begin(T(VOICE_TITLE));
+	int y = begin(translate("Settings", "Voice and character", "title"));
 
-	toggle(&y, T(VOICE_ALOUD), settings.aloud ?
-	    T(VOICE_ALOUD_ON) : T(VOICE_ALOUD_OFF), &settings.aloud);
-	slider(&y, T(VOICE_VOLUME), &settings.volume, 0);
-	slider(&y, T(VOICE_HUMOR), &settings.humor, 0);
-	note(&y, settings.humor == 0 ? T(HUMOR_0) :
-	    settings.humor < 50 ? T(HUMOR_1) :
-	    settings.humor < 90 ? T(HUMOR_2) :
-	    T(HUMOR_3));
+	toggle(&y, translate("Settings", "Answer aloud"), settings.aloud ?
+	    translate("Settings", "The text stays on the screen") :
+	    translate("Settings", "Only text"), &settings.aloud);
+	slider(&y, translate("Settings", "Volume"), &settings.volume, 0);
+	slider(&y, translate("Settings", "Humor"), &settings.humor, 0);
+	note(&y, settings.humor == 0 ?
+	    translate("Settings", "Facts, numbers, silence.") :
+	    settings.humor < 50 ?
+	    translate("Settings", "I joke rarely, and never about you.") :
+	    settings.humor < 90 ?
+	    translate("Settings", "A warning: I enjoy this.") :
+	    translate("Settings", "This was your choice."));
 	end(y);
 }
 
 static void
 draw_senses(void)
 {
-	int y = begin(T(SENSES_TITLE));
+	int y = begin(translate("Settings", "Eyes and ears", "title"));
 
-	toggle(&y, T(SENSES_CAMERA), settings.camera ? T(SENSES_CAMERA_ON) :
-	    T(SENSES_CAMERA_OFF), &settings.camera);
-	toggle(&y, T(SENSES_MICROPHONE), settings.microphone ?
-	    T(SENSES_MICROPHONE_ON) : T(SENSES_MICROPHONE_OFF), &settings.microphone);
-	toggle(&y, T(SENSES_ASK), settings.ask_outside ?
-	    T(SENSES_ASK_ON) : T(SENSES_ASK_OFF),
+	toggle(&y, translate("Settings", "Camera"), settings.camera ?
+	    translate("Settings", "It works only when you look") :
+	    translate("Settings", "Closed until you turn it on"),
+	    &settings.camera);
+	toggle(&y, translate("Settings", "Microphone"), settings.microphone ?
+	    translate("Settings", "It listens only after a button") :
+	    translate("Settings", "Off"), &settings.microphone);
+	toggle(&y, translate("Settings", "Ask before sending"),
+	    settings.ask_outside ?
+	    translate("Settings", "I send only after a button") :
+	    translate("Settings", "I send by myself"),
 	    &settings.ask_outside);
-	note(&y, T(SENSES_NOTE));
+	note(&y,
+	    translate("Settings", "No picture or sound leaves the device\n"
+	    "without your permission."));
 	end(y);
 }
 
@@ -576,48 +649,64 @@ static void
 draw_mind(void)
 {
 	char text[64], server[64];
-	int y = begin(T(MIND_TITLE));
+	int y = begin(translate("Settings", "Mind", "title"));
 
 	talk_model(text, sizeof(text));
 	talk_server(server, sizeof(server));
-	fact(&y, T(MIND_SERVER), server[0] != '\0' ? server : T(MIND_NO_SERVER));
-	fact(&y, T(MIND_MODEL), text[0] != '\0' ? text : T(MIND_NO_MODEL));
-	fact(&y, T(MIND_KEY), s.ready ? T(YES) : T(NO));
-	fact(&y, T(MIND_NETWORK), wifi.connected ? T(MIND_ONLINE) : T(MIND_OFFLINE));
-	fact(&y, T(MIND_CLOCK), device_clock_set() ? T(MIND_CLOCK_SET) : T(MIND_CLOCK_BAD));
+	fact(&y, translate("Settings", "Server"), server[0] != '\0' ? server :
+	    translate("Settings", "not set"));
+	fact(&y, translate("Settings", "Model"), text[0] != '\0' ? text :
+	    translate("Settings", "not selected"));
+	fact(&y, translate("Settings", "Key"), s.ready ?
+	    translate("Settings", "yes") : translate("Settings", "no"));
+	fact(&y, translate("Settings", "Network"), wifi.connected ?
+	    translate("Settings", "Wi-Fi is on") :
+	    translate("Settings", "offline"));
+	fact(&y, translate("Settings", "Clock"), device_clock_set() ?
+	    translate("Settings", "correct") : translate("Settings", "wrong"));
 	y += 12;
-	note(&y, s.ready ? T(MIND_READY) :
-	    T(MIND_NOT_READY));
+	note(&y, s.ready ?
+	    translate("Settings", "Your words and the board's readings go to\n"
+	    "the server only with your question.") :
+	    translate("Settings", "Use a computer to write the key into\n"
+	    "the file /etc/spark/key."));
 	end(y);
 }
 
 static void
 draw_language(void)
 {
-	const char *names[LANG_COUNT];
-	int y = begin(T(LANGUAGE_TITLE));
+	const char *names[LANGUAGE_COUNT];
+	int y = begin(translate("Settings", "Language", "title"));
 
-	/* Each name is in its own language, so that everyone finds it. */
-	for (int i = 0; i < LANG_COUNT; i++)
-		names[i] = lang_in(i, TEXT_LANGUAGE_NAME);
-	choice(&y, T(LANGUAGE_CHOICE), names, LANG_COUNT, &lang_now);
-	note(&y, T(LANGUAGE_NOTE));
+	for (int i = 0; i < LANGUAGE_COUNT; i++)
+		names[i] = languages[i].name;
+	choice(&y, translate("Settings", "Screen and conversation"), names,
+	    LANGUAGE_COUNT, &settings.language);
+	note(&y, translate("Settings", "I listen and answer in this language."));
 	end(y);
 }
 
 static void
 draw_screen(void)
 {
-	const char *const times[] = { T(SCREEN_SLEEP_1), T(SCREEN_SLEEP_5),
-	    T(SCREEN_SLEEP_15), T(SCREEN_SLEEP_NEVER) };
-	int y = begin(T(SCREEN_TITLE));
+	const char *const times[] = { translate("Settings", "1 min"),
+	    translate("Settings", "5 min"),
+	    translate("Settings", "15 min"), translate("Settings", "Never") };
+	int y = begin(translate("Settings", "Screen", "title"));
 
 	if (s.no_brightness) {
-		note(&y, T(SCREEN_FIXED));
+		note(&y,
+		    translate("Settings",
+		    "This kernel cannot set the brightness."));
 	} else {
-		slider(&y, T(SCREEN_BRIGHTNESS), &settings.brightness, 10);
-		choice(&y, T(SCREEN_SLEEP), times, 4, &settings.sleep);
-		note(&y, T(SCREEN_NOTE));
+		slider(&y, translate("Settings", "Brightness"),
+		    &settings.brightness, 10);
+		choice(&y, translate("Settings", "Dark without a touch"), times,
+		    4, &settings.sleep);
+		note(&y,
+		    translate("Settings",
+		    "The first touch only wakes the screen."));
 	}
 	end(y);
 }
@@ -626,26 +715,31 @@ static void
 draw_device(void)
 {
 	char text[64];
-	int y = begin(T(DEVICE_TITLE));
+	int y = begin(translate("Settings", "Device", "title"));
 
 	device_version(text, sizeof(text));
-	fact(&y, T(DEVICE_SYSTEM), text);
+	fact(&y, translate("Settings", "System"), text);
 	device_uptime(text, sizeof(text));
-	fact(&y, T(DEVICE_UPTIME), text);
+	fact(&y, translate("Settings", "Running for"), text);
 	if (s.power.percent >= 0) {
-		(void)snprintf(text, sizeof(text), T(DEVICE_BATTERY_VALUE),
+		(void)snprintf(text, sizeof(text),
+		    translate("Settings", "%d %%%s, %d.%02d V"),
 		    s.power.percent, s.power.milliamps > 0 ?
-		    T(CHARGING) : "", s.power.centivolts / 100,
+		    translate("Settings", ", charging") : "",
+		    s.power.centivolts / 100,
 		    s.power.centivolts % 100);
-		fact(&y, T(DEVICE_BATTERY), text);
+		fact(&y, translate("Settings", "Battery"), text);
 	}
-	fact(&y, T(DEVICE_ADDRESS), wifi.address[0] != '\0' ? wifi.address : T(NO));
+	fact(&y, translate("Settings", "Address"), wifi.address[0] != '\0' ?
+	    wifi.address : translate("Settings", "no"));
 	y += 18;
-	button(106, y, 268, s.restart_at != NEVER ? T(DEVICE_RESTARTS) :
-	    T(DEVICE_RESTART), RESTART, 0);
+	button(106, y, 268, s.restart_at != NEVER ?
+	    translate("Settings", "Restarting…") :
+	    translate("Settings", "Restart"), RESTART, 0);
 	y += 70;
 	panel_text(SMALL, 240 - panel_text_width(SMALL,
-	    T(DEVICE_HOLD)) / 2, y, 300, T(DEVICE_HOLD), MUTED);
+	    translate("Settings", "Hold the button")) / 2, y, 300,
+	    translate("Settings", "Hold the button"), MUTED);
 	y += 30;
 	end(y);
 }
@@ -653,32 +747,43 @@ draw_device(void)
 static void
 draw_button(void)
 {
-	const char *const names[] = { T(BUTTON_TALK), T(BUTTON_PHOTO) };
-	int y = slot_draw_button(begin(T(BUTTON_TITLE)));
+	const char *const names[] = { translate("Settings", "Voice question"),
+	    translate("Settings", "Photo") };
+	int y =
+	    slot_draw_button(begin(translate("Settings", "Orange button",
+	    "title")));
 
-	choice(&y, T(BUTTON_JOB), names, 2, &settings.button);
+	choice(&y, translate("Settings", "One press"), names, 2,
+	    &settings.button);
 	note(&y, settings.button ?
-	    T(BUTTON_PHOTO_NOTE) :
-	    T(BUTTON_TALK_NOTE));
+	    translate("Settings",
+	    "The first press opens the camera, the second\n"
+	    "takes a photo, the third gives it to Spark.") :
+	    translate("Settings", "Press and speak. Press again to send.\n"
+	    "During an answer: a new question."));
 	end(y);
 }
 
 static void
 draw_slot(void)
 {
-	int y = begin(s.side == SIDE_LEFT ? T(LEFT_TITLE) :
-	    T(RIGHT_TITLE));
+	int y = begin(s.side == SIDE_LEFT ?
+	    translate("Settings", "Left slot", "title") :
+	    translate("Settings", "Right slot", "title"));
 
 	if (s.module != MODULE_NONE) {
 		panel_round(LEFT, y, WIDE, 76, 18, CARD);
 		panel_icon(ICON_CHECK, 46, y + 24, MINT);
 		panel_text(BOLD, 92, y + 14, 340, s.module == MODULE_CAMERA ?
-		    T(SLOT_CAMERA) : T(SLOT_MODULE), CREAM);
+		    translate("Settings", "I see the camera module") :
+		    translate("Settings", "I see a module"), CREAM);
 		panel_text(SMALL, 92, y + 42, 340, s.module_name[0] != '\0' ?
-		    s.module_name : T(SLOT_UNKNOWN), MUTED);
+		    s.module_name :
+		    translate("Settings", "I do not know this one"), MUTED);
 		y += 86;
 	}
-	panel_text(SMALL, LEFT, y + 6, WIDE, T(SLOT_QUESTION), MUTED);
+	panel_text(SMALL, LEFT, y + 6, WIDE,
+	    translate("Settings", "What shall we connect?"), MUTED);
 	y += 38;
 	for (size_t i = 0; slot_port(s.side, i) != PORT_NONE; i++) {
 		const int port = slot_port(s.side, i);
@@ -702,11 +807,15 @@ draw_port(void)
 	panel_clip(HEAD, END);
 	panel_fill(0, HEAD, 480, END - HEAD, BG);
 	y = slot_draw_port(s.side, s.port, HEAD + 4 - s.scroll) + 6;
-	button(LEFT, y, WIDE, used ? T(SLOT_RELEASE) : T(SLOT_CONNECTED), ATTACH,
+	button(LEFT, y, WIDE, used ? translate("Settings", "Free the slot") :
+	    translate("Settings", "Connected"), ATTACH,
 	    !used);
 	y += 72;
 	if (!used)
-		note(&y, T(SLOT_NOTE));
+		note(&y,
+		    translate("Settings",
+		    "It comes to the main page, at its side.\n"
+		    "Hold its icon there to free the slot."));
 	end(y);
 }
 
@@ -893,6 +1002,7 @@ act(const struct zone *z, uint64_t now)
 		break;
 	case CHOOSE:
 		*z->target = z->value;
+		use_language();
 		save();
 		break;
 	case SLIDE:
