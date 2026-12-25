@@ -4,8 +4,7 @@
 """Draw the images of Spark and write Spark.qml from Spark.qml.in.
 
 Run it only to change the design. It needs Pillow, cairocffi, NumPy and the
-variable fonts Inter, Source Serif 4, Noto Sans SC and Noto Serif SC (SIL Open
-Font License). The words come from lang/.
+variable fonts Inter and Source Serif 4 (SIL Open Font License). The words come from lang/.
 """
 import argparse
 import math
@@ -51,8 +50,7 @@ def font(face, size):
     path, weight = {
         "serif": ("SourceSerif4.ttf", 420), "italic": ("SourceSerif4-Italic.ttf", 400),
         "sans": ("Inter.ttf", 450),
-        "bold": ("Inter.ttf", 620), "zh-serif": ("NotoSerifSC.ttf", 500),
-        "zh-sans": ("NotoSansSC.ttf", 430), "zh-bold": ("NotoSansSC.ttf", 600)}[face]
+        "bold": ("Inter.ttf", 620)}[face]
     f = ImageFont.truetype(str(args.fonts / path), size)
     # Optical size and weight, in the order of the file.
     f.set_variation_by_axes([
@@ -61,14 +59,10 @@ def font(face, size):
     return f
 
 
-def face_of(code, face):
-    return f"zh-{face}" if code == "zh" else face
-
-
 def words(name, key, draw, *args, **options):
     """One image for each language. They have one size, because they go to one
     place: a blank image in Spark.qml."""
-    images = {code: draw(TEXTS[code][key], *args, code=code, **options) for code in TEXTS}
+    images = {code: draw(TEXTS[code][key], *args, **options) for code in TEXTS}
     width = max(i.width for i in images.values())
     width += width % 2
     height = max(i.height for i in images.values())
@@ -80,9 +74,8 @@ def words(name, key, draw, *args, **options):
     save(f"blank-{name}", Image.new("RGB", (width, height), rgb(BG)))
 
 
-def text(value, face, size, color=CREAM, bg=BG, gap=1.22, align="center", code="en"):
+def text(value, face, size, color=CREAM, bg=BG, gap=1.22, align="center"):
     """One image for the lines of a text. It has no margin at the sides."""
-    face = face_of(code, face)
     f = font(face, size)
     lines = value.split("\n")
     step = round(size * gap)
@@ -269,12 +262,12 @@ class Canvas:
         return Image.fromarray(data[:, :w, 2::-1].copy())
 
 
-def button(label, width, height, kind=None, fill=ORANGE, ink=INK, size=22, radius=18, code="en"):
+def button(label, width, height, kind=None, fill=ORANGE, ink=INK, size=22, radius=18):
     canvas = Canvas(width, height)
     canvas.set(fill)
     rounded(canvas.c, 0, 0, width, height, radius)
     canvas.c.fill()
-    f = font(face_of(code, "bold"), size)
+    f = font("bold", size)
     box = f.getbbox(label) if label else (0, 0, 0, 0)
     total = box[2] - box[0] + ((size + 14 if label else size + 6) if kind else 0)
     x = (width - total) / 2
@@ -284,7 +277,7 @@ def button(label, width, height, kind=None, fill=ORANGE, ink=INK, size=22, radiu
         x += size + 14
     image = canvas.image()
     if label:
-        middle = f.getbbox("中" if code == "zh" else "н")
+        middle = f.getbbox("н")
         ImageDraw.Draw(image).text((x - box[0], height / 2 - (middle[1] + middle[3]) / 2), label, font=f, fill=rgb(ink))
     return image
 
@@ -405,12 +398,7 @@ KIT = HERE / "kit"
 KIT.mkdir(exist_ok=True)
 ASCII = "".join(map(chr, range(0x20, 0x7f)))
 RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»„“”‘’—–·…№°•±≈×→€₽²−Ω"
-HAN = 0x2e80  # letters from here on are squares, and in files of their own
-every = {"".join(TEXTS[code].values()) for code in TEXTS}
-han = {ch for t in every for ch in t if ord(ch) >= HAN}
 titles = "".join(t for code in TEXTS for key, t in TEXTS[code].items() if key.endswith("_TITLE"))
-han_titles = {ch for ch in titles if ord(ch) >= HAN}
-titles = "".join(ch for ch in titles if ord(ch) < HAN)
 header = ["/* Written by make-art.py. */", "struct glyph { uint16_t code, x, y; uint8_t width; int8_t left; uint8_t advance; };"]
 
 
@@ -418,7 +406,6 @@ def mask(name, image):
     image.convert("RGB").save(KIT / f"{name}.png")
 
 
-middles = {}
 for name, face, size, chars in (("small", "sans", 18, ASCII + RUSSIAN), ("bold", "bold", 21, ASCII + RUSSIAN),
                                 ("title", "serif", 30, titles)):
     f = font(face, size)
@@ -443,40 +430,6 @@ for name, face, size, chars in (("small", "sans", 18, ASCII + RUSSIAN), ("bold",
     header.append(f"static const struct glyph font_{name}[] = {{")
     header += [f"\t{{ {ord(ch)}, {x}, {y}, {w}, {l}, {a} }}," for ch, x, y, w, l, a in glyphs]
     header += ["};", f"#define FONT_{name.upper()}_HEIGHT {height}"]
-    # The names on the page of the languages are in one line.
-    middle = f.getbbox("H")
-    middles[name] = (middle[1] + middle[3]) / 2 - top
-
-
-def han_font(name, face, size, chars):
-    """A file has the sorted codes, 16 bits each, and then a square of each
-    letter with 2 bits for a pixel, the first one in the high bits."""
-    f = font(face, size)
-    # Some brackets are higher than the letters and lose a pixel.
-    boxes = [f.getbbox(ch) for ch in chars if "一" <= ch < "\ua000"]
-    top, bottom = min(b[1] for b in boxes), max(b[3] for b in boxes)
-    height = bottom - top
-    data, cells = b"", b""
-    for ch in sorted(chars):
-        cell = Image.new("L", (size, height), 0)
-        ImageDraw.Draw(cell).text((0, -top), ch, font=f, fill=255)
-        levels = np.minimum((np.asarray(cell).astype(int) + 42) // 85, 3).ravel()
-        levels = np.append(levels, np.zeros(-len(levels) % 4, int)).reshape(-1, 4)
-        data += ord(ch).to_bytes(2, "little")
-        cells += (levels @ [64, 16, 4, 1]).astype(np.uint8).tobytes()
-    (KIT / f"han-{name}.bin").write_bytes(data + cells)
-    middle = f.getbbox("中")
-    y = round(middles[name] - ((middle[1] + middle[3]) / 2 - top))
-    header.extend(f"#define HAN_{name.upper()}_{key} {value}" for key, value in
-                  (("COUNT", len(chars)), ("SIZE", size), ("HEIGHT", height), ("TOP", y)))
-
-
-# The answers of the model can have each letter of GB 2312, the texts here not.
-common = {bytes((a, b)).decode("gb2312", "ignore") for a in range(0xa1, 0xf8) for b in range(0xa1, 0xff)}
-common = {ch for ch in common if ch and HAN <= ord(ch) < 0xffff and not "\u3040" <= ch < "\u3200"}
-han_font("small", "zh-sans", 18, common | han)
-han_font("bold", "zh-bold", 21, han)
-han_font("title", "zh-serif", 30, han_titles)
 ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "sun", "speaker", "battery", "mind",
          "erase", "shift", "check", "chip", "plug", "warning", "button", "globe")
 sheet = Image.new("L", (28 * len(ICONS), 28), 0)

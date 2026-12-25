@@ -53,7 +53,7 @@ static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	eqml_words_node_##l##None, eqml_words_node_##l##Shot, \
 	eqml_words_node_##l##Use, eqml_words_node_##l##Retake }
 static const size_t words[LANG_COUNT][10] = {
-	[LANG_RU] = WORDS(ru), [LANG_EN] = WORDS(en), [LANG_ZH] = WORDS(zh)
+	[LANG_RU] = WORDS(ru), [LANG_EN] = WORDS(en)
 };
 static const size_t word_places[10] = { N(sayHello), N(sayFree), N(sayDeaf),
 	N(doTalk), N(aim), N(cameraWait), N(cameraNone), N(doShot), N(doUse),

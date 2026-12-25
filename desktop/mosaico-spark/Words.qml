@@ -26,15 +26,5 @@ Item {
     Image { id: enShot; source: "art/en-shot.png" }
     Image { id: enUse; source: "art/en-use.png" }
     Image { id: enRetake; source: "art/en-retake.png" }
-    Image { id: zhHello; source: "art/zh-hello.png" }
-    Image { id: zhFree; source: "art/zh-free.png" }
-    Image { id: zhDeaf; source: "art/zh-deaf.png" }
-    Image { id: zhTalk; source: "art/zh-talk.png" }
-    Image { id: zhAim; source: "art/zh-aim.png" }
-    Image { id: zhWait; source: "art/zh-wait.png" }
-    Image { id: zhNone; source: "art/zh-none.png" }
-    Image { id: zhShot; source: "art/zh-shot.png" }
-    Image { id: zhUse; source: "art/zh-use.png" }
-    Image { id: zhRetake; source: "art/zh-retake.png" }
     MouseArea { anchors.fill: parent }
 }

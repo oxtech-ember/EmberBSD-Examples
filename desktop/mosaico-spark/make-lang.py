@@ -11,7 +11,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 # The settings file and spark.c use this order. Add new languages at the end.
-LANGUAGES = "ru", "en", "zh"
+LANGUAGES = "ru", "en"
 
 
 def read(code):
@@ -61,9 +61,6 @@ def kit_letters():
     for font in "small", "bold", "title":
         body = re.search(rf"font_{font}\[\] = {{(.*?)}};", header, re.S)[1]
         letters[font] = {int(code) for code in re.findall(r"{ (\d+),", body)}
-        count = int(re.search(rf"HAN_{font.upper()}_COUNT (\d+)", header)[1])
-        data = (HERE / "kit" / f"han-{font}.bin").read_bytes()
-        letters[font] |= {int.from_bytes(data[i:i + 2], "little") for i in range(0, 2 * count, 2)}
     return letters
 
 

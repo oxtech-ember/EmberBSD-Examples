@@ -29,8 +29,7 @@ qml_object "$src/../qml-qt-tests/device/mousearea.c" "$qml_objs/app.o" \
 for unit in lang spark settings wifi device talk say status slots; do
 	qml_object "$src/$unit.c" "$qml_objs/$unit.o" -D_NETBSD_SOURCE
 done
-# C23 has #embed for the Chinese letters.
-qml_object "$src/panel.c" "$qml_objs/panel.o" -std=c23 -O2 -D_NETBSD_SOURCE
+qml_object "$src/panel.c" "$qml_objs/panel.o" -O2 -D_NETBSD_SOURCE
 qml_object "$src/jpeg.c" "$qml_objs/jpeg.o" -O2 -I"$src/../mosaico-showcase"
 qml_object "$src/camera.c" "$qml_objs/camera.o" -I"$src/../mosaico-showcase"
 qml_object "$src/../mosaico-showcase/camera-picture.c" \

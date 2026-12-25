@@ -639,16 +639,33 @@ static int
 paragraph(int y, const char *text, uint16_t color, int lines)
 {
 	while (*text != '\0' && lines-- > 0) {
-		const size_t fits = panel_line(SMALL, text, WIDE);
 		char line[256];
+		size_t length = 0, fits = 0;
 
+		for (;;) {
+			const size_t word = strcspn(text + length, " ");
+
+			if (length + word >= sizeof(line))
+				break;
+			memcpy(line, text, length + word);
+			line[length + word] = '\0';
+			if (panel_text_width(SMALL, line) > WIDE)
+				break;
+			fits = length += word;
+			if (text[length] == '\0')
+				break;
+			length++;
+		}
+		/* A word that is longer than a line gets dots. */
+		if (fits == 0)
+			fits = strcspn(text, " ");
 		(void)snprintf(line, sizeof(line), "%.*s", (int)fits, text);
+		panel_text(SMALL, LEFT, y, WIDE, lines == 0 &&
+		    text[fits] != '\0' ? "…" : line, color);
+		y += LINE;
 		text += fits;
 		while (*text == ' ')
 			text++;
-		panel_text(SMALL, LEFT, y, WIDE, lines == 0 && *text != '\0' ?
-		    "…" : line, color);
-		y += LINE;
 	}
 	return y;
 }
