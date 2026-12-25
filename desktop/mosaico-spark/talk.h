@@ -12,7 +12,8 @@
 /* A question to the real Spark: the recording, its program and its answer.
  * The program is agent-lua with companion.lua of EmberBSD-Spark. */
 
-enum mood { MOOD_LISTENS, MOOD_THINKS, MOOD_SPEAKS, MOOD_HAPPY,
+/* MOOD_WAITS: the speech stops, because its sound comes too slowly. */
+enum mood { MOOD_LISTENS, MOOD_THINKS, MOOD_SPEAKS, MOOD_WAITS, MOOD_HAPPY,
 	MOOD_SAD, MOOD_CALM };
 
 #define TALK_TOP 280		/* the first row of the page */

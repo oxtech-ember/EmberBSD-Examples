@@ -10,4 +10,10 @@
  * the last sound is over. */
 int say_main(const char *rate);
 
+/* While say_main() runs, this file has one byte: the part of the reserve that it
+ * has, from 0 to 99 percent, or 100 while the speaker has sound. */
+#ifndef SAY_STATE
+#define SAY_STATE "/var/run/spark/speech"
+#endif
+
 #endif

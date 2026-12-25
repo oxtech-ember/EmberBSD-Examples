@@ -50,6 +50,15 @@ Rectangle {
                 Image { id: eyesShut; visible: false; x: 0; y: 0; @eyes-shut@ }
                 Image { id: eyesHappy; visible: false; x: 0; y: 0; @eyes-happy@ }
             }
+            Item { id: waveStill; x: 45; y: 58; width: 106; height: 80; visible: false
+                Rectangle { x: 0; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+                Rectangle { x: 16; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+                Rectangle { x: 32; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+                Rectangle { x: 48; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+                Rectangle { x: 64; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+                Rectangle { x: 80; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+                Rectangle { x: 96; y: 42; width: 9; height: 4; color: "#9aa8a6" }
+            }
             Item { id: wave; x: 45; y: 58; width: 106; height: 80; visible: false
                 Rectangle { x: 0; y: 37; width: 9; height: 14; color: "#ff9560"
                     SequentialAnimation on y {

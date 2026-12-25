@@ -48,7 +48,7 @@ def main():
         subprocess.run([
             cc, '-std=gnu11', '-g', '-Wall', '-Wextra', '-Werror',
             '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-            f'-I{HERE}', HERE / 'say.c', work / 'driver.c', '-o', work / 'test'],
+            f'-DSAY_STATE="{work}/speech"', f'-I{HERE}', HERE / 'say.c', work / 'driver.c', '-o', work / 'test'],
             check=True)
 
         def play(text, rate='24000'):
@@ -95,11 +95,15 @@ def main():
                 run.stdin.flush()
                 time.sleep(0.3)
                 return (work / 'sound').stat().st_size
-            assert give(0, 15000) >= 14400
+            def state():
+                return (work / 'speech').read_bytes()[0]
+            assert give(0, 15000) >= 14400 and state() == 100
             time.sleep(1.2)
+            assert state() == 1  # also if nothing comes
             before = give(15000, 21000)
+            assert state() == 10
             assert before <= 15000 and give(21000, 69000) == before
-            assert give(69000, 78000) > 72000
+            assert give(69000, 78000) > 72000 and state() == 100
             run.stdin.write(lines(data[78000:], iter(lambda: 3000, 0)) + b'.\n')
             run.stdin.close()
             assert run.stderr.read() == b'8000 drained' and run.wait() == 0

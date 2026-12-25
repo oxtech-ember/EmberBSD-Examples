@@ -16,6 +16,7 @@
 
 #include "device.h"
 #include "panel.h"
+#include "say.h"
 #include "settings.h"
 #include "talk.h"
 
@@ -42,6 +43,7 @@
 #define BLOCK 1024		/* 64 ms */
 #define LIMIT_MS 90000		/* for one answer */
 #define SLIP 24
+#define LOOK_MS 200		/* at the state of the speech */
 
 enum state { ASKING, CONFIRM, WORKING, ANSWERED };
 enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK, QUIET };
@@ -75,6 +77,8 @@ static struct {
 	char steps[4][64];
 	int step_count, failed;
 	int speaking, mute;	/* the answer has a voice, or cannot get one */
+	int reserve;		/* percent of the sound before it continues */
+	uint64_t look_at;
 	unsigned int first;	/* of the questions on the page */
 	int scroll, height;
 	struct zone {
@@ -185,6 +189,7 @@ stop_child(void)
 	}
 	t.child = -1;
 	(void)unlink(TALK_VOICE);
+	(void)unlink(SAY_STATE);
 	if (t.speaking) {
 		t.speaking = 0;
 		t.mood = MOOD_CALM;
@@ -437,7 +442,7 @@ next_field(char **line)
 }
 
 static void
-take_event(char *line)
+take_event(char *line, uint64_t now)
 {
 	static const struct {
 		const char *reason, *text;
@@ -478,7 +483,9 @@ take_event(char *line)
 		t.mood = MOOD_HAPPY;
 	} else if (strcmp(kind, "speak") == 0) {
 		t.speaking = 1;
-		t.mood = MOOD_SPEAKS;
+		t.reserve = 0;
+		t.look_at = now + LOOK_MS;
+		t.mood = MOOD_WAITS;
 	} else if (strcmp(kind, "mute") == 0) {
 		t.mute = 1;
 	} else if (strcmp(kind, "failed") == 0) {
@@ -507,7 +514,7 @@ hear_child(uint64_t now)
 		t.line[t.length] = '\0';
 		while ((end = strchr(line, '\n')) != NULL) {
 			*end = '\0';
-			take_event(line);
+			take_event(line, now);
 			if (t.child == -1)
 				return;
 			line = end + 1;
@@ -526,6 +533,26 @@ hear_child(uint64_t now)
 		if (t.speaking)
 			t.silent_at = now;
 		stop_child();
+	}
+}
+
+/* Another player has no such file, so regard it as playing. */
+static void
+look_at_speech(uint64_t now)
+{
+	const int fd = open(SAY_STATE, O_RDONLY | O_CLOEXEC);
+	unsigned char byte = 100;
+
+	if (fd != -1) {
+		if (read(fd, &byte, 1) != 1)
+			byte = 0;
+		(void)close(fd);
+	}
+	t.look_at = now + LOOK_MS;
+	if (byte != t.reserve) {
+		t.reserve = byte;
+		t.mood = byte < 100 ? MOOD_WAITS : MOOD_SPEAKS;
+		t.drawing = 1;
 	}
 }
 
@@ -674,7 +701,15 @@ draw_answer(void)
 {
 	const int room = BUTTONS - 8 - ANSWER_TOP;
 
-	if (t.mute || t.question[0] != '\0')
+	if (t.speaking && t.reserve < 100) {
+		const int x = panel_text(SMALL, LEFT, 284, WIDE,
+		    "Загружаю речь…", ORANGE) + 14;
+		const int width = LEFT + WIDE - x;
+
+		panel_round(x, 291, width, 8, 4, CARD_ON);
+		panel_round(x, 291, 8 + (width - 8) * t.reserve / 100, 8, 4,
+		    ORANGE);
+	} else if (t.mute || t.question[0] != '\0')
 		(void)panel_text(SMALL, LEFT, 284, WIDE, t.mute ?
 		    "Голос сейчас недоступен, читай глазами:" : t.question,
 		    MUTED);
@@ -792,6 +827,8 @@ talk_wait(struct pollfd *pfd, uint64_t now)
 		return 0;
 	if (t.state == WORKING)
 		return t.until <= now ? 0 : (int)(t.until - now);
+	if (t.speaking)
+		return t.look_at <= now ? 0 : (int)(t.look_at - now);
 	return -1;
 }
 
@@ -809,6 +846,8 @@ talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	}
 	if (t.state == WORKING && now >= t.until)
 		fail("Думаю слишком долго. Спроси ещё раз.");
+	if (t.speaking && now >= t.look_at)
+		look_at_speech(now);
 	if (!t.drawing)
 		return 0;
 	t.drawing = 0;

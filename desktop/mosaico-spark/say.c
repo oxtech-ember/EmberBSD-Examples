@@ -5,6 +5,8 @@
 #include <sys/resource.h>
 
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -36,6 +38,8 @@ static struct {
 	uint32_t bits;		/* of an incomplete group */
 	int count, padding, escape;
 	int checked;		/* for a WAV header */
+	int state;		/* the file for the screen, or -1 */
+	uint8_t shown;		/* its byte */
 } s = { .fd = -1 };
 
 /* close() waits for the sound in the kernel, so remove it first. */
@@ -57,6 +61,49 @@ now_ms(void)
 	return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
 }
 
+/* The speech continues also if the screen cannot show this. */
+static void
+show(size_t percent)
+{
+	const uint8_t byte = (uint8_t)percent;
+
+	if (s.state != -1 && byte != s.shown &&
+	    pwrite(s.state, &byte, 1, 0) == 1)
+		s.shown = byte;
+}
+
+/* The speaker has no more sound. */
+static void
+collect(void)
+{
+	s.need = (size_t)s.rate * 2 * AGAIN_MS / 1000;
+	show(s.length * 100 / s.need);
+}
+
+/* Return the next character. Do not wait for it longer than for the sound. */
+static int
+next(void)
+{
+	static unsigned char data[1024];
+	static ssize_t length, at;
+
+	if (at < length)
+		return data[at++];
+	if (s.fd != -1 && s.need == STEP) {
+		struct pollfd input = { .fd = STDIN_FILENO, .events = POLLIN };
+		const uint64_t now = now_ms();
+
+		if (poll(&input, 1, s.finish > now ?
+		    (int)(s.finish - now) : 0) == 0)
+			collect();
+	}
+	do {
+		length = read(STDIN_FILENO, data, sizeof(data));
+	} while (length == -1 && errno == EINTR);
+	at = 0;
+	return length > 0 ? data[at++] : EOF;
+}
+
 static int
 play(void)
 {
@@ -72,6 +119,7 @@ play(void)
 	if (s.finish < now)
 		s.finish = now;
 	s.finish += whole * 500 / (size_t)s.rate;
+	show(100);
 	while (at < whole) {
 		const ssize_t n = write(s.fd, s.data + at, whole - at);
 
@@ -116,10 +164,15 @@ put_byte(uint32_t byte)
 			return -1;
 		s.need = (size_t)s.rate * 2 * START_MS / 1000;
 	}
-	if (!s.checked || s.length < s.need)
+	if (!s.checked)
 		return 0;
+	if (s.length < s.need) {
+		if (s.need != STEP && s.length % STEP == 0)
+			show(s.length * 100 / s.need);
+		return 0;
+	}
 	if (s.need == STEP && now_ms() > s.finish) {
-		s.need = (size_t)s.rate * 2 * AGAIN_MS / 1000;
+		collect();
 		return 0;
 	}
 	/* Now the speaker has the reserve, so use small steps. */
@@ -176,7 +229,11 @@ say_main(const char *rate)
 	s.data = malloc(ROOM + 2);
 	if (s.rate < 8000 || s.rate > 48000 || s.data == NULL)
 		return 1;
-	while (error == 0 && (c = getchar()) != EOF) {
+	s.state = open(SAY_STATE, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+	    0600);
+	s.shown = 100;
+	show(0);
+	while (error == 0 && (c = next()) != EOF) {
 		if (c == '.' && last == '\n')
 			break;
 		if (c == '\n') {

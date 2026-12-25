@@ -162,6 +162,7 @@ go(enum page page)
 	visible(N(eraseItem), settings.erase_rule != 2);
 	visible(N(slots), with_ring);
 	visible(N(wave), page == LISTEN);
+	visible(N(waveStill), 0);
 	visible(N(face), page != LISTEN);
 	if (with_ring) {
 		spark.ring_at = spark.now;
@@ -525,6 +526,11 @@ blink_step(void)
 static void
 ring_step(void)
 {
+	/* The picture stops together with the speech. show_mood() continues. */
+	if (spark.page == ASK && spark.mood == MOOD_WAITS) {
+		spark.ring_at = NEVER;
+		return;
+	}
 	spark.ring = (spark.ring + 1) % COUNT(rings);
 	one_of(rings, COUNT(rings), spark.ring);
 	/* Nobody sees the motion while the screen is dark. */
@@ -566,9 +572,13 @@ show_mood(void)
 
 	if (mood == spark.mood)
 		return;
+	if (spark.mood == MOOD_WAITS)
+		spark.ring_at = spark.now;
 	spark.mood = mood;
 	visible(N(wave), mood == MOOD_LISTENS || mood == MOOD_SPEAKS);
-	visible(N(face), mood != MOOD_LISTENS && mood != MOOD_SPEAKS);
+	visible(N(waveStill), mood == MOOD_WAITS);
+	visible(N(face), mood != MOOD_LISTENS && mood != MOOD_SPEAKS &&
+	    mood != MOOD_WAITS);
 	gaze(0, mood == MOOD_THINKS ? -6 : 0);
 	set_eyes(mood == MOOD_HAPPY ? HAPPY : mood == MOOD_SAD ? HALF : OPEN,
 	    mood == MOOD_HAPPY || mood == MOOD_SAD ? 2500 : 1200);
@@ -594,7 +604,7 @@ sleep_step(void)
 		return;
 	if (spark.page == LISTEN || spark.page == THINK || spark.page == LOOK ||
 	    (spark.page == ASK && (spark.mood == MOOD_LISTENS ||
-	    spark.mood == MOOD_SPEAKS ||
+	    spark.mood == MOOD_SPEAKS || spark.mood == MOOD_WAITS ||
 	    spark.mood == MOOD_THINKS))) {
 		spark.touched_at = spark.now;
 		return;
