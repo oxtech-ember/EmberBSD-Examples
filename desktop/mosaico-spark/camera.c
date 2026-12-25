@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -49,6 +50,8 @@ static struct {
 	int fd;
 	int moved; /* the page changed since the last work */
 	const char *photo; /* the file for the next picture, or NULL */
+	char *jpeg; /* the held picture, or NULL */
+	size_t jpeg_size;
 	uint64_t since, last_frame;
 	struct buffer buffers[BUFFERS];
 	/* The first pixel in each row that is in the ring, and in the picture. */
@@ -164,25 +167,46 @@ round_picture(void)
 	}
 }
 
+static void
+drop_photo(void)
+{
+	free(camera.jpeg);
+	camera.jpeg = NULL;
+	camera.photo = NULL;
+}
+
+/* The buffers of the camera use most of the memory. Keep the picture here
+ * until they are free: there can be no room for a file before that. */
+static void
+hold_photo(const void *frame)
+{
+	FILE *f = open_memstream(&camera.jpeg, &camera.jpeg_size);
+	int error;
+
+	if (f == NULL) {
+		camera.jpeg = NULL;
+		return;
+	}
+	error = jpeg_write(f, frame);
+	if (fclose(f) != 0 || error != 0) {
+		free(camera.jpeg);
+		camera.jpeg = NULL;
+	}
+}
+
 /* The file must be complete or not there. */
 static void
-save_photo(const void *frame)
+save_photo(void)
 {
 	const int fd = open(camera.photo, O_WRONLY | O_CREAT | O_EXCL |
 	    O_CLOEXEC, 0600);
-	FILE *f = fd == -1 ? NULL : fdopen(fd, "wb");
-	int error = -1;
 
-	if (f != NULL) {
-		error = jpeg_write(f, frame);
-		if (fclose(f) != 0)
-			error = -1;
-	} else if (fd != -1) {
-		(void)close(fd);
-	}
-	if (error != 0)
+	if (fd == -1)
+		return;
+	if (write(fd, camera.jpeg, camera.jpeg_size) !=
+	    (ssize_t)camera.jpeg_size)
 		(void)unlink(camera.photo);
-	camera.photo = NULL;
+	(void)close(fd);
 }
 
 /* Take all complete frames and draw the newest. */
@@ -222,7 +246,7 @@ camera_read(uint64_t now)
 			/* The user sees and sends the same picture. */
 			if (camera.state == CAMERA_SHOOTS) {
 				if (camera.photo != NULL)
-					save_photo(camera.buffers[newest.index]
+					hold_photo(camera.buffers[newest.index]
 					    .data);
 				camera.state = CAMERA_HELD;
 			}
@@ -262,7 +286,7 @@ void
 camera_show(int on)
 {
 	camera.state = on ? CAMERA_STARTS : CAMERA_OFF;
-	camera.photo = NULL;
+	drop_photo();
 	camera.moved = 1;
 	(void)eqml_ui_set_visible(camera.ui, eqml_spark_node_cameraPicture, 0);
 	(void)eqml_ui_set_visible(camera.ui, eqml_spark_node_cameraNone, 0);
@@ -274,6 +298,7 @@ camera_shoot(const char *path)
 {
 	if (camera.state != CAMERA_LIVE)
 		return;
+	drop_photo();
 	camera.photo = path;
 	camera.state = CAMERA_SHOOTS;
 }
@@ -283,7 +308,16 @@ camera_release(void)
 {
 	if (camera.state == CAMERA_SHOOTS || camera.state == CAMERA_HELD)
 		camera.state = CAMERA_LIVE;
-	camera.photo = NULL;
+	drop_photo();
+}
+
+void
+camera_finish(void)
+{
+	camera_close();
+	if (camera.photo != NULL && camera.jpeg != NULL)
+		save_photo();
+	camera_show(0);
 }
 
 enum camera_state

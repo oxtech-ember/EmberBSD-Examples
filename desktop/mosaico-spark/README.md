@@ -97,7 +97,9 @@ in use only during the question: about 1.8 MB.
 
 The camera tab on the left does the same for a picture: *Снять кадр* (take),
 *Беру этот* (use), then a spoken or written question. `jpeg.c` writes the frame
-that is on the screen as a 480 × 480 JPEG file. All questions until *Закрыть*
+that is on the screen as a 480 × 480 JPEG picture. The program closes the camera
+before it writes the file and starts the recording, because the buffers of the
+camera need 1.8 MB (`test-photo.py` checks this on the host). All questions until *Закрыть*
 (close) are about this picture. While a demo module is in the right slot, the
 camera is a part of the scenario and saves nothing.
 

@@ -298,8 +298,13 @@ look(int coil)
 static void
 ask_real(int photo)
 {
+	/* The recording and the page need the memory of the camera. */
+	if (photo)
+		camera_finish();
 	if (talk_open(photo, settings.microphone) == -1) {
 		talk_drop_photo();
+		if (photo)
+			camera_show(1);
 		return;
 	}
 	if (panel_from(spark.ui, TALK_TOP) == -1)

@@ -15,10 +15,13 @@ enum camera_state { CAMERA_OFF, CAMERA_STARTS, CAMERA_LIVE,
 /* The camera is on only between camera_show(1) and camera_show(0). */
 int camera_start(struct eqml_ui *);
 void camera_show(int);
-/* Hold the next picture and write it to a new JPEG file, if path is not NULL.
- * The state is CAMERA_HELD after that, also if there is no room for the file. */
+/* Hold the next picture, also as JPEG if path is not NULL. The state is
+ * CAMERA_HELD after that, also if there is no memory for the JPEG data. */
 void camera_shoot(const char *path);
 void camera_release(void);
+/* Close the camera now, not after the movement of the page, to free its
+ * memory. Then write the held picture to the new file path. */
+void camera_finish(void);
 enum camera_state camera_state(void);
 int camera_wait(struct pollfd *, uint64_t now);
 int camera_work(struct eqml_ui *, const struct pollfd *, uint64_t now);
