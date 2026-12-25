@@ -51,7 +51,7 @@ at the bottom.
 It is on the top edge (GPIO7, `gpio-keys`, `/dev/wskbd0`). The page *Оранжевая
 кнопка* in the settings selects its job:
 
-- **a question:** press and speak, press again at the end;
+- **a question:** press and speak, press again to send;
 - **a picture:** the first press opens the camera, the second takes the picture,
   and the third gives it to Spark.
 
@@ -65,7 +65,7 @@ Touch the gear on the main page.
 | Page | Content |
 | --- | --- |
 | Wi-Fi | scan, password, connection, address |
-| Глаза и уши (eyes and ears) | the switches of the camera and the microphone; the question before a recording leaves the device |
+| Глаза и уши (eyes and ears) | the switches of the camera and the microphone; the permission before a recording leaves the device |
 | Голос и характер (voice and character) | spoken answers, volume, humor |
 | Оранжевая кнопка (orange button) | a question or a picture |
 | Чем думает (mind) | model, key, network, clock |
@@ -106,7 +106,9 @@ questions. `talk.c` then starts one process for the question: `agent-lua` with
 [`companion.lua`](https://github.com/oxtech-ember/EmberBSD-Spark/blob/main/examples/companion.lua).
 The model hears the recording, reads the device with the tools in
 [`spark/agent.json`](spark/agent.json), and answers. It can also change the
-brightness and the volume. The screen shows each reading. The memory for Spark is
+brightness and the volume. The screen shows each reading. *Отправить* (Send) or
+the orange button ends the recording and sends it. If the recording ends because
+the user is silent, the page asks before it sends. The memory for Spark is
 in use only during the question: about 1.8 MB.
 
 The camera does the same for a picture. Its tab opens it, or the orange button: *Снять кадр* (take),

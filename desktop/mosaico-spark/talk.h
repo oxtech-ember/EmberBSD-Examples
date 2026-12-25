@@ -31,7 +31,7 @@ int talk_open(int photo, int microphone);
 void talk_close(struct eqml_ui *);
 /* Return 1 when the user leaves the page. */
 int talk_pointer(enum eqml_phase, int x, int y, uint64_t now);
-/* The orange button: end the question, send it or ask the next one. */
+/* The orange button: send the question or ask the next one. */
 void talk_press(uint64_t now);
 int talk_wait(struct pollfd *, uint64_t now);
 /* Return 1 for a new picture and -1 after an error. */

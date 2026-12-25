@@ -383,15 +383,16 @@ loudness(const uint8_t *data, size_t length)
 	return (int)(sum / (long)length);
 }
 
+/* The button of the user is a permission to send, but not the silence. */
 static void
-end_recording(uint64_t now)
+end_recording(int permitted, uint64_t now)
 {
 	stop_recording();
 	if (t.recorded < SHORTEST) {
 		(void)unlink(TALK_VOICE);
 		t.mood = MOOD_CALM;
 		t.drawing = 1;
-	} else if (settings.ask_outside) {
+	} else if (settings.ask_outside && !permitted) {
 		t.state = CONFIRM;
 		t.mood = MOOD_CALM;
 		t.drawing = 1;
@@ -436,7 +437,7 @@ record(uint64_t now)
 		t.drawing = 1;
 	} else if (t.recorded >= LONGEST ||
 	    (t.spoke_at != NEVER && now >= t.spoke_at + 1600)) {
-		end_recording(now);
+		end_recording(0, now);
 	}
 }
 
@@ -708,7 +709,7 @@ draw_asking(void)
 		centered(y + 9, list[n], CREAM);
 	}
 	if (t.microphone != -1) {
-		button(LEFT, 268, "Готово", FINISH, 1);
+		button(LEFT, 268, "Отправить", FINISH, 1);
 		button(306, 146, "Отмена", LEAVE, 0);
 	} else {
 		button(LEFT, 268, "Говорить", AGAIN, 1);
@@ -795,7 +796,7 @@ act(const struct zone *z, uint64_t now)
 {
 	switch (z->action) {
 	case FINISH:
-		end_recording(now);
+		end_recording(1, now);
 		break;
 	case SEND:
 		ask(t.picked, now);
