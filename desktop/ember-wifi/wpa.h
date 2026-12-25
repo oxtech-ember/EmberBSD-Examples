@@ -245,6 +245,29 @@ inline int signalPercent(int level)
 	return std::clamp(p, 0, 100);
 }
 
+// Signal bars, 1..4, for a percentage.
+inline int signalBars(int percent)
+{
+	return percent >= 70 ? 4 : percent >= 45 ? 3 : percent >= 20 ? 2 : 1;
+}
+
+// The level that the tray shows.  A reading within `band' of the shown
+// level keeps it, so noise neither redraws the icon nor changes the text.
+// A larger change moves the level to `band' from the reading.  Zero means
+// no level.
+inline int steadyLevel(int shown, int percent, int band = 8)
+{
+	if (percent <= 0)
+		return shown;
+	if (shown <= 0)
+		return percent;
+	if (percent > shown + band)
+		return percent - band;
+	if (percent < shown - band)
+		return percent + band;
+	return shown;
+}
+
 } // namespace wpa
 
 #endif

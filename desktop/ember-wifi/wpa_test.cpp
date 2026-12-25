@@ -122,6 +122,27 @@ static void test_scan_request()
 	CHECK(wpa::scanRequest("INACTIVE", false, false) == "SCAN");
 }
 
+static void test_level()
+{
+	CHECK(wpa::signalBars(70) == 4);
+	CHECK(wpa::signalBars(69) == 3);
+	CHECK(wpa::signalBars(45) == 3);
+	CHECK(wpa::signalBars(20) == 2);
+	CHECK(wpa::signalBars(19) == 1);
+	CHECK(wpa::steadyLevel(0, 66) == 66);	// first reading
+	CHECK(wpa::steadyLevel(66, 0) == 66);	// unknown reading
+	// Noise of +-8 around the first reading changes nothing.
+	int level = wpa::steadyLevel(0, 68), changes = 0;
+	for (int i = 0; i < 1000; i++) {
+		int next = wpa::steadyLevel(level, 68 + (i * 7) % 17 - 8);
+		changes += next != level;
+		level = next;
+	}
+	CHECK(changes == 0);
+	CHECK(wpa::steadyLevel(68, 90) == 82);
+	CHECK(wpa::steadyLevel(68, 30) == 38);
+}
+
 int main()
 {
 	test_scan_request();
@@ -130,6 +151,7 @@ int main()
 	test_status_and_list();
 	test_commands();
 	test_signal();
+	test_level();
 	std::printf("ember-wifi wpa_test: %u checks, %u failures\n", checks, failures);
 	return failures != 0;
 }

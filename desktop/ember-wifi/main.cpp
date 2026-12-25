@@ -42,6 +42,21 @@
 #include <optional>
 
 static const char *kCtrlDir = "/var/run/wpa_supplicant";
+static const int kPollMs = 2000;
+
+// Tests point the application at a fake supplicant and poll faster.
+static QString ctrlDir()
+{
+	const QString dir = qEnvironmentVariable("EMBER_WIFI_CTRL_DIR");
+	return dir.isEmpty() ? QString(kCtrlDir) : dir;
+}
+
+static int pollMs()
+{
+	bool ok = false;
+	const int ms = qEnvironmentVariableIntValue("EMBER_WIFI_POLL_MS", &ok);
+	return ok && ms >= 50 ? ms : kPollMs;
+}
 
 // Ask net80211 whether the interface scans without leaving its network.
 // The station management GET needs no privilege. Other systems and older
@@ -160,14 +175,14 @@ private:
 
 static QString q(const std::string &s) { return QString::fromStdString(s); }
 
-static QIcon wifiIcon(int percent, bool connected)
+static QIcon wifiIcon(int bars, bool connected)
 {
 	QPixmap pm(64, 64);
 	pm.fill(Qt::transparent);
 	QPainter p(&pm);
 	p.setRenderHint(QPainter::Antialiasing);
-	int bars = !connected ? 0 : percent >= 70 ? 4 : percent >= 45 ? 3 :
-	    percent >= 20 ? 2 : 1;
+	if (!connected)
+		bars = 0;
 	const QPalette palette = QApplication::palette();
 	const QColor active = palette.color(QPalette::Active, QPalette::WindowText);
 	const QColor inactive = palette.color(QPalette::Disabled, QPalette::WindowText);
@@ -222,7 +237,8 @@ public:
 		rescanBtn->setToolTip("При активном соединении обновляется сохранённый список сетей без разрыва связи.");
 		connect(rescanBtn, &QPushButton::clicked, this, [this] { refreshScan(); });
 
-		tray_ = new QSystemTrayIcon(wifiIcon(0, false), this);
+		tray_ = new QSystemTrayIcon(this);
+		showTray(0, false, QString());
 		auto *menu = new QMenu(this);
 		menu->addAction("Сети Wi-Fi…", this, [this] { showWindow(); });
 		menu->addSeparator();
@@ -242,7 +258,7 @@ public:
 
 		auto *timer = new QTimer(this);
 		connect(timer, &QTimer::timeout, this, [this] { tick(); });
-		timer->start(2000);
+		timer->start(pollMs());
 		tick();
 	}
 
@@ -262,11 +278,27 @@ protected:
 	}
 
 private:
+	// Each setIcon() or setToolTip() makes the desktop shell fetch the
+	// whole tray item again, so update only what has changed.
+	void showTray(int bars, bool connected, const QString &tip)
+	{
+		const QPalette palette = QApplication::palette();
+		const QString key = QString("%1 %2 %3 %4").arg(bars).arg(connected)
+		    .arg(palette.color(QPalette::Active, QPalette::WindowText).rgba())
+		    .arg(palette.color(QPalette::Disabled, QPalette::WindowText).rgba());
+		if (key != iconKey_) {
+			iconKey_ = key;
+			tray_->setIcon(wifiIcon(bars, connected));
+		}
+		if (tip != tray_->toolTip())
+			tray_->setToolTip(tip);
+	}
+
 	bool ensureCtrl()
 	{
 		if (ctrl_.isOpen())
 			return true;
-		QDir d(kCtrlDir);
+		QDir d(ctrlDir());
 		const auto entries = d.entryList(QDir::System | QDir::NoDotAndDotDot);
 		for (const auto &e : entries) {
 			if (ctrl_.open(d.filePath(e).toStdString())) {
@@ -300,8 +332,8 @@ private:
 		if (!ensureCtrl()) {
 			status_->setText("Wi-Fi недоступен: wpa_supplicant не запущен "
 			    "или нет беспроводного интерфейса.");
-			tray_->setIcon(wifiIcon(0, false));
-			tray_->setToolTip("Wi-Fi недоступен");
+			level_ = 0;
+			showTray(0, false, "Wi-Fi недоступен");
 			return;
 		}
 		auto st = wpa::parseKeyValues(ctrlAsk("STATUS"));
@@ -314,12 +346,18 @@ private:
 			sig = signalFor(st["ssid"]);
 		QString text;
 		bool connected = state == "COMPLETED";
+		if (!connected || st["ssid"] != levelSsid_) {
+			level_ = 0;
+			levelSsid_ = connected ? st["ssid"] : std::string();
+		}
+		if (connected)
+			level_ = wpa::steadyLevel(level_, sig);
 		if (connected) {
 			text = QString("Подключено к «%1»").arg(q(wpa::unescape(st["ssid"])));
 			if (!st["ip_address"].empty())
 				text += QString(", адрес %1").arg(q(st["ip_address"]));
-			if (sig > 0)
-				text += QString(", сигнал %1%").arg(sig);
+			if (level_ > 0)
+				text += QString(", сигнал %1%").arg(level_);
 		} else if (state == "SCANNING" || state == "DISCONNECTED" ||
 		    state == "INACTIVE") {
 			text = "Не подключено";
@@ -327,8 +365,7 @@ private:
 			text = QString("Подключение… (%1)").arg(q(state));
 		}
 		status_->setText(QString("%1: %2").arg(iface_, text));
-		tray_->setIcon(wifiIcon(sig, connected));
-		tray_->setToolTip(text);
+		showTray(wpa::signalBars(level_), connected, text);
 
 		if (pending_ >= 0)
 			checkPending(connected, st);
@@ -377,7 +414,7 @@ private:
 				info << "подключено";
 			else if (id >= 0)
 				info << "сохранена";
-			auto *it = new QListWidgetItem(wifiIcon(sig, true),
+			auto *it = new QListWidgetItem(wifiIcon(wpa::signalBars(sig), true),
 			    q(n.ssid) + "\n" + info.join(" · "), list_);
 			it->setData(Qt::UserRole, q(n.ssid));
 			QFont f = it->font();
@@ -510,6 +547,9 @@ private:
 	QLabel *status_;
 	QListWidget *list_;
 	QSystemTrayIcon *tray_;
+	QString iconKey_;
+	int level_ = 0;
+	std::string levelSsid_;
 	std::vector<wpa::Network> nets_;
 	std::vector<wpa::Configured> saved_;
 	int ticks_ = 0;

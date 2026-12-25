@@ -21,6 +21,14 @@ update and during connection or negotiation, refresh reads cached results.
 The supplicant drops cached networks that a scan has not seen for a few
 minutes, so without a new scan the list can show only the current network.
 
+The application reads the state every 2 seconds. It updates the tray icon and
+tooltip only after a change, because the desktop shell fetches the whole tray
+item after each update. The shown signal level follows a reading only when the
+two differ by more than 8 points, so radio noise changes nothing.
+
+For tests, `EMBER_WIFI_CTRL_DIR` selects another control socket directory and
+`EMBER_WIFI_POLL_MS` sets the reading interval in milliseconds, at least 50.
+
 The application needs a graphical session with a system tray, a session D-Bus,
 Qt 6 Widgets, KDE Frameworks DBusAddons, and a running `wpa_supplicant`. Its
 source uses C++17. It registers one instance per user session; launching it
