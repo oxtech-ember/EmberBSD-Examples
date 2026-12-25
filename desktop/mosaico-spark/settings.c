@@ -11,13 +11,12 @@
 #include <string.h>
 
 #include "device.h"
+#include "lang.h"
 #include "panel.h"
 #include "settings.h"
 #include "talk.h"
 #include "wifi.h"
 
-/* make-art.py puts the letters of these texts into the large font. */
-#define TITLE(text) text
 #ifndef SETTINGS_FILE
 #define SETTINGS_FILE "/var/db/spark-ui.conf"
 #endif
@@ -29,8 +28,8 @@
 #define NEVER UINT64_MAX
 #define SLIP 24			/* a finger moves so much in a touch: 2 mm */
 
-enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, BUTTON, MIND, SCREEN,
-	DEVICE, SLOT, PORT };
+enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, BUTTON, MIND, LANGUAGE,
+	SCREEN, DEVICE, SLOT, PORT };
 enum action { NONE, BACK, OPEN, NETWORK, KEY, SHIFT, SYMBOLS, ERASE, SPACE,
 	REVEAL, ENTER, TOGGLE, SLIDE, CHOOSE, REMEMBER, AGAIN, RESTART, CONNECT, ATTACH,
 	NOTHING };
@@ -59,7 +58,8 @@ static const struct {
 	{ "left", &settings.slots[SIDE_LEFT], PORT_LAST },
 	{ "right", &settings.slots[SIDE_RIGHT], PORT_LAST },
 	{ "brightness", &settings.brightness, 100 },
-	{ "sleep", &settings.sleep, 3 }
+	{ "sleep", &settings.sleep, 3 },
+	{ "language", &lang_now, LANG_COUNT - 1 }
 };
 static const uint64_t sleep_ms[] = { 60000, 300000, 900000, 0 };
 
@@ -342,35 +342,34 @@ button(int x, int y, int width, const char *label, enum action action,
 static void
 draw_menu(void)
 {
-	static const char *const times[] = { "минуту", "5 минут", "15 минут" };
+	static const enum text times[] = { TEXT_MENU_SLEEP_1,
+	    TEXT_MENU_SLEEP_5, TEXT_MENU_SLEEP_15, TEXT_MENU_SLEEP_NEVER };
 	char text[96];
-	int y = begin(TITLE("Настройки"));
+	int y = begin(T(MENU_TITLE));
 
-	menu_row(&y, ICON_WIFI, "Wi-Fi", !wifi.available ? "Радио не отвечает" :
-	    wifi.connected ? wifi.name : "Не подключён", WIFI);
-	(void)snprintf(text, sizeof(text), "Камера %s · микрофон %s",
-	    settings.camera ? "видит" : "закрыта",
-	    settings.microphone ? "слышит" : "выключен");
-	menu_row(&y, ICON_EYE, "Глаза и уши", text, SENSES);
-	(void)snprintf(text, sizeof(text), "%s · юмор %d %%", settings.aloud ?
-	    "Отвечает вслух" : "Отвечает текстом", settings.humor);
-	menu_row(&y, ICON_SPEAKER, "Голос и характер", text, VOICE);
-	menu_row(&y, ICON_BUTTON, "Оранжевая кнопка", settings.button ?
-	    "Делает снимок" : "Слушает вопрос", BUTTON);
+	menu_row(&y, ICON_WIFI, "Wi-Fi", !wifi.available ? T(MENU_RADIO) :
+	    wifi.connected ? wifi.name : T(MENU_OFFLINE), WIFI);
+	(void)snprintf(text, sizeof(text), T(MENU_SENSES),
+	    settings.camera ? T(CAMERA_SEES) : T(CAMERA_SHUT),
+	    settings.microphone ? T(MICROPHONE_HEARS) : T(MICROPHONE_DEAF));
+	menu_row(&y, ICON_EYE, T(SENSES_TITLE), text, SENSES);
+	(void)snprintf(text, sizeof(text), settings.aloud ? T(MENU_ALOUD) :
+	    T(MENU_SILENT), settings.humor);
+	menu_row(&y, ICON_SPEAKER, T(VOICE_TITLE), text, VOICE);
+	menu_row(&y, ICON_BUTTON, T(BUTTON_TITLE), settings.button ?
+	    T(MENU_BUTTON_PHOTO) : T(MENU_BUTTON_TALK), BUTTON);
 	talk_model(text, sizeof(text));
-	menu_row(&y, ICON_MIND, "Чем думает", !s.ready ? "Нужен ключ модели" :
+	menu_row(&y, ICON_MIND, T(MIND_TITLE), !s.ready ? T(MENU_NO_KEY) :
 	    text, MIND);
-	if (settings.sleep < 3)
-		(void)snprintf(text, sizeof(text), "Гаснет через %s",
-		    times[settings.sleep]);
-	menu_row(&y, ICON_SUN, "Экран", settings.sleep < 3 ? text :
-	    "Не гаснет", SCREEN);
+	menu_row(&y, ICON_GLOBE, T(LANGUAGE_ROW), T(LANGUAGE_NAME), LANGUAGE);
+	menu_row(&y, ICON_SUN, T(SCREEN_TITLE), lang_text(
+	    times[settings.sleep]), SCREEN);
 	if (s.power.percent >= 0)
-		(void)snprintf(text, sizeof(text), "Батарея %d %%%s",
+		(void)snprintf(text, sizeof(text), T(MENU_BATTERY),
 		    s.power.percent, s.power.milliamps > 0 ?
-		    ", заряжается" : "");
-	menu_row(&y, ICON_BATTERY, "Устройство", s.power.percent >= 0 ? text :
-	    "Версия и батарея", DEVICE);
+		    T(CHARGING) : "");
+	menu_row(&y, ICON_BATTERY, T(DEVICE_TITLE), s.power.percent >= 0 ? text :
+	    T(MENU_DEVICE), DEVICE);
 	end(y);
 }
 
@@ -384,24 +383,24 @@ static void
 draw_wifi(void)
 {
 	char name[33];
-	int y = begin(TITLE("Wi-Fi"));
+	int y = begin(T(WIFI_TITLE));
 
 	if (wifi.connected) {
 		panel_round(LEFT, y, WIDE, 76, 18, CARD);
 		panel_icon(ICON_CHECK, 46, y + 24, MINT);
 		panel_text(BOLD, 92, y + 14, 340, wifi.name, CREAM);
 		panel_text(SMALL, 92, y + 42, 340, wifi.address[0] != '\0' ?
-		    wifi.address : "Жду адрес", MUTED);
+		    wifi.address : T(WIFI_NO_ADDRESS), MUTED);
 		y += 90;
 	}
 	panel_text(SMALL, LEFT, y + 4, WIDE, !wifi.available ?
-	    "wpa_supplicant не отвечает" : wifi.scanning ? "Ищу сети…" :
-	    wifi.count == 0 ? "Сетей не видно" : "Рядом", MUTED);
+	    T(WIFI_DEAD) : wifi.scanning ? T(WIFI_SCANS) :
+	    wifi.count == 0 ? T(WIFI_EMPTY) : T(WIFI_NEAR), MUTED);
 	if (!wifi.scanning && zone(320, y - 10, 160, 48, AGAIN, 0, NULL))
 		panel_round(330, y - 6, 130, 36, 14, CARD_ON);
 	if (!wifi.scanning)
-		panel_text(SMALL, 452 - panel_text_width(SMALL, "Обновить"),
-		    y + 4, 120, "Обновить", ORANGE);
+		panel_text(SMALL, 452 - panel_text_width(SMALL, T(WIFI_REFRESH)),
+		    y + 4, 120, T(WIFI_REFRESH), ORANGE);
 	y += 38;
 	for (size_t i = 0; i < wifi.count; i++) {
 		const struct wifi_network *n = &wifi.networks[i];
@@ -418,7 +417,7 @@ draw_wifi(void)
 		panel_text(BOLD, 92, y + 16, known ? 290 : 180, name,
 		    known ? CREAM : MUTED);
 		if (!known)
-			panel_text(SMALL, 330, y + 19, 100, "не умею", MUTED);
+			panel_text(SMALL, 330, y + 19, 100, T(WIFI_UNKNOWN), MUTED);
 		else if (n->security != WIFI_OPEN)
 			panel_icon(ICON_LOCK, 408, y + 16, MUTED);
 		y += 68;
@@ -455,7 +454,7 @@ draw_password(void)
 			break;
 	}
 	if (length == 0)
-		panel_text(SMALL, 56, 109, 190, "Пароль", MUTED);
+		panel_text(SMALL, 56, 109, 190, T(PASSWORD), MUTED);
 	panel_fill(panel_text(BOLD, 46, 107, 200, text, CREAM) + 2, 106, 2, 28,
 	    ORANGE);
 	explicit_memset(text, 0, sizeof(text));
@@ -468,12 +467,12 @@ draw_password(void)
 
 		panel_round(302, 92, 150, 56, 16, !enough ? CARD :
 		    on ? CREAM : ORANGE);
-		panel_text(BOLD, 302 + (150 - panel_text_width(BOLD, "Войти")) /
-		    2, 107, 150, "Войти", enough ? INK : MUTED);
+		panel_text(BOLD, 302 + (150 - panel_text_width(BOLD, T(PASSWORD_ENTER))) /
+		    2, 107, 150, T(PASSWORD_ENTER), enough ? INK : MUTED);
 	}
 	panel_text(SMALL, LEFT, 162, WIDE, enough ?
-	    "Пароль останется на этом устройстве." :
-	    "Не меньше 8 знаков.", MUTED);
+	    T(PASSWORD_STAYS) :
+	    T(PASSWORD_SHORT), MUTED);
 	for (int row = 0; row < 4; row++) {
 		const int count = (int)strlen(keys[row]), y = 192 + row * 58;
 		const int x = (480 - count * 47) / 2;
@@ -507,8 +506,8 @@ draw_password(void)
 	    "#+=") / 2, 436, 100, s.symbols ? "abc" : "#+=", CREAM);
 	panel_round(122, 424, 352, 50, 10, zone(120, 421, 360, 59, SPACE, 0,
 	    NULL) ? CARD_ON : CARD);
-	panel_text(SMALL, 298 - panel_text_width(SMALL, "пробел") / 2, 438, 200,
-	    "пробел", MUTED);
+	panel_text(SMALL, 298 - panel_text_width(SMALL, T(SPACE_KEY)) / 2, 438, 200,
+	    T(SPACE_KEY), MUTED);
 }
 
 static void
@@ -518,7 +517,7 @@ draw_join(void)
 	int y = 250;
 
 	wifi_label(&s.network, name);
-	head(TITLE_FONT, TITLE("Подключение"));
+	head(TITLE_FONT, T(JOIN_TITLE));
 	panel_clip(HEAD, END);
 	panel_fill(0, HEAD, 480, END - HEAD, BG);
 	panel_icon(ICON_WIFI, 226, 140, wifi.join == WIFI_JOINED ? MINT :
@@ -526,52 +525,50 @@ draw_join(void)
 	panel_text(BOLD, 240 - panel_text_width(BOLD, name) / 2, 186, 420, name,
 	    CREAM);
 	if (wifi.join == WIFI_JOINING) {
-		middle(&y, "Стучусь. Обычно хватает десяти секунд.");
+		middle(&y, T(JOIN_TRIES));
 	} else if (wifi.join == WIFI_REFUSED) {
-		middle(&y, "Не пустили. Скорее всего, пароль не тот.\n"
-		    "Возвращаюсь в прежнюю сеть.");
-		button(106, 390, 268, "Попробовать ещё", REMEMBER, 1);
+		middle(&y, T(JOIN_REFUSED));
+		button(106, 390, 268, T(JOIN_RETRY), REMEMBER, 1);
 	} else if (s.remembered) {
-		middle(&y, s.remembered == 1 ? "Запомнил. Дальше найду сам." :
-		    "Подключён, но записать не вышло.");
-		button(106, 390, 268, "Готово", BACK, 1);
+		middle(&y, s.remembered == 1 ? T(JOIN_SAVED) :
+		    T(JOIN_NOT_SAVED));
+		button(106, 390, 268, T(DONE), BACK, 1);
 	} else {
-		middle(&y, "Я в сети. Запомнить её, чтобы подключаться\n"
-		    "самому после перезагрузки?");
-		button(LEFT, 390, 130, "Не надо", BACK, 0);
-		button(172, 390, 280, "Запомнить", REMEMBER, 1);
+		middle(&y, T(JOIN_QUESTION));
+		button(LEFT, 390, 130, T(NOT_NOW), BACK, 0);
+		button(172, 390, 280, T(JOIN_SAVE), REMEMBER, 1);
 	}
 }
 
 static void
 draw_voice(void)
 {
-	int y = begin(TITLE("Голос и характер"));
+	int y = begin(T(VOICE_TITLE));
 
-	toggle(&y, "Отвечать вслух", settings.aloud ?
-	    "Текст на экране остаётся" : "Только текст", &settings.aloud);
-	slider(&y, "Громкость", &settings.volume, 0);
-	slider(&y, "Юмор", &settings.humor, 0);
-	note(&y, settings.humor == 0 ? "Факты, цифры, тишина." :
-	    settings.humor < 50 ? "Шучу редко и не над тобой." :
-	    settings.humor < 90 ? "Предупреждаю: мне нравится." :
-	    "Ты сам это выбрал.");
+	toggle(&y, T(VOICE_ALOUD), settings.aloud ?
+	    T(VOICE_ALOUD_ON) : T(VOICE_ALOUD_OFF), &settings.aloud);
+	slider(&y, T(VOICE_VOLUME), &settings.volume, 0);
+	slider(&y, T(VOICE_HUMOR), &settings.humor, 0);
+	note(&y, settings.humor == 0 ? T(HUMOR_0) :
+	    settings.humor < 50 ? T(HUMOR_1) :
+	    settings.humor < 90 ? T(HUMOR_2) :
+	    T(HUMOR_3));
 	end(y);
 }
 
 static void
 draw_senses(void)
 {
-	int y = begin(TITLE("Глаза и уши"));
+	int y = begin(T(SENSES_TITLE));
 
-	toggle(&y, "Камера", settings.camera ? "Включается только на осмотре" :
-	    "Закрыта, пока не включишь", &settings.camera);
-	toggle(&y, "Микрофон", settings.microphone ?
-	    "Слушает только по кнопке" : "Выключен", &settings.microphone);
-	toggle(&y, "Спрашивать перед отправкой", settings.ask_outside ?
-	    "Отправляю только по кнопке" : "Отправляю сам",
+	toggle(&y, T(SENSES_CAMERA), settings.camera ? T(SENSES_CAMERA_ON) :
+	    T(SENSES_CAMERA_OFF), &settings.camera);
+	toggle(&y, T(SENSES_MICROPHONE), settings.microphone ?
+	    T(SENSES_MICROPHONE_ON) : T(SENSES_MICROPHONE_OFF), &settings.microphone);
+	toggle(&y, T(SENSES_ASK), settings.ask_outside ?
+	    T(SENSES_ASK_ON) : T(SENSES_ASK_OFF),
 	    &settings.ask_outside);
-	note(&y, "Без разрешения кадры и звук не уходят\nс устройства.");
+	note(&y, T(SENSES_NOTE));
 	end(y);
 }
 
@@ -579,35 +576,48 @@ static void
 draw_mind(void)
 {
 	char text[64], server[64];
-	int y = begin(TITLE("Чем думает"));
+	int y = begin(T(MIND_TITLE));
 
 	talk_model(text, sizeof(text));
 	talk_server(server, sizeof(server));
-	fact(&y, "Сервер", server[0] != '\0' ? server : "не задан");
-	fact(&y, "Модель", text[0] != '\0' ? text : "не выбрана");
-	fact(&y, "Ключ", s.ready ? "есть" : "нет");
-	fact(&y, "Связь", wifi.connected ? "Wi-Fi есть" : "нет сети");
-	fact(&y, "Часы", device_clock_set() ? "сверены" : "не сверены");
+	fact(&y, T(MIND_SERVER), server[0] != '\0' ? server : T(MIND_NO_SERVER));
+	fact(&y, T(MIND_MODEL), text[0] != '\0' ? text : T(MIND_NO_MODEL));
+	fact(&y, T(MIND_KEY), s.ready ? T(YES) : T(NO));
+	fact(&y, T(MIND_NETWORK), wifi.connected ? T(MIND_ONLINE) : T(MIND_OFFLINE));
+	fact(&y, T(MIND_CLOCK), device_clock_set() ? T(MIND_CLOCK_SET) : T(MIND_CLOCK_BAD));
 	y += 12;
-	note(&y, s.ready ? "Слова и показания платы уходят на сервер\n"
-	    "только с твоим вопросом." :
-	    "Ключ вписывают с компьютера в файл\n/etc/spark/key.");
+	note(&y, s.ready ? T(MIND_READY) :
+	    T(MIND_NOT_READY));
+	end(y);
+}
+
+static void
+draw_language(void)
+{
+	const char *names[LANG_COUNT];
+	int y = begin(T(LANGUAGE_TITLE));
+
+	/* Each name is in its own language, so that everyone finds it. */
+	for (int i = 0; i < LANG_COUNT; i++)
+		names[i] = lang_in(i, TEXT_LANGUAGE_NAME);
+	choice(&y, T(LANGUAGE_CHOICE), names, LANG_COUNT, &lang_now);
+	note(&y, T(LANGUAGE_NOTE));
 	end(y);
 }
 
 static void
 draw_screen(void)
 {
-	static const char *const times[] = { "1 мин", "5 мин", "15 мин",
-	    "Нет" };
-	int y = begin(TITLE("Экран"));
+	const char *const times[] = { T(SCREEN_SLEEP_1), T(SCREEN_SLEEP_5),
+	    T(SCREEN_SLEEP_15), T(SCREEN_SLEEP_NEVER) };
+	int y = begin(T(SCREEN_TITLE));
 
 	if (s.no_brightness) {
-		note(&y, "Это ядро не управляет яркостью.");
+		note(&y, T(SCREEN_FIXED));
 	} else {
-		slider(&y, "Яркость", &settings.brightness, 10);
-		choice(&y, "Гасить без касаний", times, 4, &settings.sleep);
-		note(&y, "Первое касание только будит экран.");
+		slider(&y, T(SCREEN_BRIGHTNESS), &settings.brightness, 10);
+		choice(&y, T(SCREEN_SLEEP), times, 4, &settings.sleep);
+		note(&y, T(SCREEN_NOTE));
 	}
 	end(y);
 }
@@ -616,26 +626,26 @@ static void
 draw_device(void)
 {
 	char text[64];
-	int y = begin(TITLE("Устройство"));
+	int y = begin(T(DEVICE_TITLE));
 
 	device_version(text, sizeof(text));
-	fact(&y, "Система", text);
+	fact(&y, T(DEVICE_SYSTEM), text);
 	device_uptime(text, sizeof(text));
-	fact(&y, "Работает", text);
+	fact(&y, T(DEVICE_UPTIME), text);
 	if (s.power.percent >= 0) {
-		(void)snprintf(text, sizeof(text), "%d %%%s, %d,%02d В",
+		(void)snprintf(text, sizeof(text), T(DEVICE_BATTERY_VALUE),
 		    s.power.percent, s.power.milliamps > 0 ?
-		    ", заряжается" : "", s.power.centivolts / 100,
+		    T(CHARGING) : "", s.power.centivolts / 100,
 		    s.power.centivolts % 100);
-		fact(&y, "Батарея", text);
+		fact(&y, T(DEVICE_BATTERY), text);
 	}
-	fact(&y, "Адрес", wifi.address[0] != '\0' ? wifi.address : "нет");
+	fact(&y, T(DEVICE_ADDRESS), wifi.address[0] != '\0' ? wifi.address : T(NO));
 	y += 18;
-	button(106, y, 268, s.restart_at != NEVER ? "Перезапускаю…" :
-	    "Перезагрузить", RESTART, 0);
+	button(106, y, 268, s.restart_at != NEVER ? T(DEVICE_RESTARTS) :
+	    T(DEVICE_RESTART), RESTART, 0);
 	y += 70;
 	panel_text(SMALL, 240 - panel_text_width(SMALL,
-	    "Удерживай кнопку") / 2, y, 300, "Удерживай кнопку", MUTED);
+	    T(DEVICE_HOLD)) / 2, y, 300, T(DEVICE_HOLD), MUTED);
 	y += 30;
 	end(y);
 }
@@ -643,34 +653,32 @@ draw_device(void)
 static void
 draw_button(void)
 {
-	static const char *const names[] = { "Вопрос голосом", "Снимок" };
-	int y = slot_draw_button(begin(TITLE("Оранжевая кнопка")));
+	const char *const names[] = { T(BUTTON_TALK), T(BUTTON_PHOTO) };
+	int y = slot_draw_button(begin(T(BUTTON_TITLE)));
 
-	choice(&y, "Одно нажатие", names, 2, &settings.button);
+	choice(&y, T(BUTTON_JOB), names, 2, &settings.button);
 	note(&y, settings.button ?
-	    "Первое нажатие открывает камеру, второе\n"
-	    "снимает, третье отправляет кадр Spark." :
-	    "Нажми и говори. Ещё раз — отправить.\n"
-	    "Во время ответа — новый вопрос.");
+	    T(BUTTON_PHOTO_NOTE) :
+	    T(BUTTON_TALK_NOTE));
 	end(y);
 }
 
 static void
 draw_slot(void)
 {
-	int y = begin(s.side == SIDE_LEFT ? TITLE("Левый разъём") :
-	    TITLE("Правый разъём"));
+	int y = begin(s.side == SIDE_LEFT ? T(LEFT_TITLE) :
+	    T(RIGHT_TITLE));
 
 	if (s.module != MODULE_NONE) {
 		panel_round(LEFT, y, WIDE, 76, 18, CARD);
 		panel_icon(ICON_CHECK, 46, y + 24, MINT);
 		panel_text(BOLD, 92, y + 14, 340, s.module == MODULE_CAMERA ?
-		    "Вижу модуль камеры" : "Вижу модуль", CREAM);
+		    T(SLOT_CAMERA) : T(SLOT_MODULE), CREAM);
 		panel_text(SMALL, 92, y + 42, 340, s.module_name[0] != '\0' ?
-		    s.module_name : "Кто это, я не знаю", MUTED);
+		    s.module_name : T(SLOT_UNKNOWN), MUTED);
 		y += 86;
 	}
-	panel_text(SMALL, LEFT, y + 6, WIDE, "Что подключим?", MUTED);
+	panel_text(SMALL, LEFT, y + 6, WIDE, T(SLOT_QUESTION), MUTED);
 	y += 38;
 	for (size_t i = 0; slot_port(s.side, i) != PORT_NONE; i++) {
 		const int port = slot_port(s.side, i);
@@ -694,12 +702,11 @@ draw_port(void)
 	panel_clip(HEAD, END);
 	panel_fill(0, HEAD, 480, END - HEAD, BG);
 	y = slot_draw_port(s.side, s.port, HEAD + 4 - s.scroll) + 6;
-	button(LEFT, y, WIDE, used ? "Освободить разъём" : "Подключил", ATTACH,
+	button(LEFT, y, WIDE, used ? T(SLOT_RELEASE) : T(SLOT_CONNECTED), ATTACH,
 	    !used);
 	y += 72;
 	if (!used)
-		note(&y, "Появится на главной, у своего края.\n"
-		    "Удержи значок там, чтобы освободить разъём.");
+		note(&y, T(SLOT_NOTE));
 	end(y);
 }
 
@@ -708,7 +715,7 @@ draw(void)
 {
 	static void (*const pages[])(void) = { draw_menu, draw_wifi,
 	    draw_password, draw_join, draw_voice, draw_senses, draw_button,
-	    draw_mind, draw_screen, draw_device, draw_slot, draw_port };
+	    draw_mind, draw_language, draw_screen, draw_device, draw_slot, draw_port };
 
 	s.zone_count = 0;
 	pages[s.page]();

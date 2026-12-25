@@ -69,6 +69,7 @@ Touch the gear on the main page.
 | Голос и характер (voice and character) | spoken answers, volume, humor |
 | Оранжевая кнопка (orange button) | a question or a picture |
 | Чем думает (mind) | model, key, network, clock |
+| Язык (language) | Russian, English or Chinese, see [Languages](#languages) |
 | Экран (screen) | brightness, time until the panel is dark |
 | Устройство (device) | version, time since start, battery, restart |
 
@@ -172,6 +173,29 @@ with a spending limit. For a server with the OpenAI speech API, add
 system sets the time: use the `time` toolset of the network profile, which asks
 the server `rdate_host` in `/etc/rc.conf` when the board gets its address.
 
+## Languages
+
+All texts are in `lang/ru.txt`, `lang/en.txt` and `lang/zh.txt`, one `NAME =
+text` in each line, and the code has only the names: `T(MENU_TITLE)`. `\n` starts
+a new line, and quotes keep a space at the end. `make-lang.py` makes C tables from
+the files during the build. It stops if a language does not have a text, if the
+values like `%d` are different, or if the fonts do not have a letter.
+
+The language of the settings is also the language of the conversation:
+`SPARK_LANGUAGE` gives it to the speech recognition, and `ROLE_NOTE` tells the
+model to answer in it. A voice model must know the language, too. The titles of
+the readings come from `lang/` by the `name` in `agent.json`; a reading with
+another name shows its own `title`.
+
+Run `make-art.py` after a change of a title, of a text with a new Chinese letter,
+or of a text from the first part of the file, which is in pictures. To add a language, put its file
+into `lang/`, its code at the end of `LANGUAGES` in `make-lang.py` and its row
+into `words` in `spark.c`.
+
+The small font has the 6763 Chinese letters of GB 2312, because the model can use
+each of them. They are in the program with 2 bits for a pixel (600 KB of flash),
+and only the pages with the necessary letters come into the memory.
+
 ## Build and run
 
 Use the build environment of the
@@ -188,7 +212,7 @@ The result is `$OUT/mosaico-spark`. The camera conversion comes from the
 ## Design
 
 `make-art.py` draws all images and the letters for the settings, and writes `Spark.qml` from `Spark.qml.in`: it
-puts in the image names and centers the texts. Run it only to change the design:
+puts in the image names and centers the texts. `Words.qml` has the pictures with words in each language. Run it only to change the design:
 
 ```sh
 python3 make-art.py --fonts /path/to/fonts
@@ -197,7 +221,9 @@ python3 make-art.py --fonts /path/to/fonts
 It needs Pillow, cairocffi, NumPy, and the variable fonts
 [Inter](https://github.com/rsms/inter) (`Inter.ttf`) and
 [Source Serif 4](https://github.com/adobe-fonts/source-serif) (`SourceSerif4.ttf`,
-`SourceSerif4-Italic.ttf`), both with the SIL Open Font License. The serif font
+`SourceSerif4-Italic.ttf`), Noto Sans SC and Noto Serif SC from
+[Google Fonts](https://github.com/google/fonts) (`NotoSansSC.ttf`, `NotoSerifSC.ttf`),
+all with the SIL Open Font License. The serif font
 is the voice of Spark; Inter is for facts and controls. The images have the
 color of the background in place of an alpha plane, which halves the memory for
 the pixel processor. Four images of the ring make an endless rotation: after 12

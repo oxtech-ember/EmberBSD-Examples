@@ -4,6 +4,7 @@
 #ifndef MOSAICO_SPARK_PANEL_H
 #define MOSAICO_SPARK_PANEL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "eqml_input.h"
@@ -33,6 +34,9 @@ void panel_round(int x, int y, int width, int height, int radius,
     uint16_t color);
 void panel_icon(enum icon, int x, int y, uint16_t color);
 int panel_text_width(enum font, const char *utf8);
+/* The bytes of the text that a line can have. It ends after a word or, in
+ * Chinese, at each letter that can be the last one. */
+size_t panel_line(enum font, const char *utf8, int limit);
 /* Return the x after the text. A text wider than the limit ends with dots. */
 int panel_text(enum font, int x, int y, int limit, const char *utf8,
     uint16_t color);

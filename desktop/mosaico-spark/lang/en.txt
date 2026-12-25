@@ -1,0 +1,301 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 EmberBSD contributors.
+# The English texts of Spark. See README.md, "Languages".
+
+# Languages
+LANGUAGE_NAME = English
+LANGUAGE_TITLE = Language
+LANGUAGE_ROW = Language
+LANGUAGE_CHOICE = Screen and conversation
+LANGUAGE_NOTE = I listen and answer in this language.
+
+# For the model: the end of its role. The number is the humor.
+ROLE_NOTE = Always answer in English. Humor: %d of 100.
+
+# The main page and the camera: make-art.py draws these
+SAY_HELLO = What shall we explore?
+SAY_FREE = The slot is free.\nPower off, then unplug.
+SAY_DEAF = You turned this off.\nThe settings turn it on.
+DO_TALK = Talk
+AIM = Show me
+CAMERA_WAIT = Opening my eye
+CAMERA_NONE = I see no camera
+DO_SHOT = Take a photo
+DO_USE = Use this one
+DO_RETAKE = Again
+
+# Units
+KB_PER_SECOND = KB/s
+UPTIME_MINUTES = %ld min
+UPTIME_HOURS = %ld h %ld min
+
+# Common words
+CLOSE = Close
+CANCEL = Cancel
+SEND = Send
+DONE = Done
+NOT_NOW = No
+CHARGING = , charging
+
+# Questions to touch
+ASK_FEEL = How do you feel?
+ASK_BATTERY = How much battery is left?
+ASK_WIFI = Is the Wi-Fi signal good?
+ASK_MEMORY = Do you have enough memory?
+ASK_LOG = What is new in the log?
+ASK_DARKER = Make the screen darker
+PHOTO_WHAT = What is this?
+PHOTO_WRONG = What is wrong here?
+PHOTO_READ = Read the text
+PHOTO_HOW = How does it work?
+
+# A question
+LISTEN_LOST = The photo is lost. Ask about the board:
+LISTEN_PHOTO = Ask about the photo, or touch:
+LISTEN = I am listening. Or touch a question:
+TOUCH_TO_ASK = Touch a question:
+MICROPHONE_OFF = The microphone is off. Touch a question:
+SEND_PHOTO = Send the photo?
+SEND_VOICE = Send the recording, %d s?
+SEND_BOTH = Send the photo and %d s of voice?
+RECIPIENT = It goes to %s.
+RECIPIENT_READS = The model can read the board's sensors.
+
+# During the answer
+HEARING = Reading the words…
+LOOKING = Looking at the photo…
+THINKING = Thinking…
+NET_WAITS = Waiting · %d s
+NET_SENDS = Sending · %d KB
+NET_GETS = Receiving · %d KB
+READ_STATE = Load and memory
+READ_BATTERY = Battery
+READ_MOTION = Motion and compass
+READ_WIFI = Wi-Fi
+READ_STORAGE = Storage
+READ_PROGRAMS = Programs
+READ_LOG = Kernel log
+SPEECH_LOADS = Loading speech…
+SPEECH_NONE = There is no voice now, please read:
+STOP = Stop
+REPEAT = Try again
+NEXT_QUESTION = Ask again
+
+# Why there is no answer
+FAIL_KEY = The key does not work. Check it.
+FAIL_LIMIT = The model is busy. Ask a little later.
+FAIL_NETWORK = I cannot reach the model. Check the network.
+FAIL_VOICE = The server cannot recognize speech. Touch a question.
+FAIL_PHOTO = I cannot read the photo. Take another one.
+FAIL_SPEECH = I did not hear that. Please say it again.
+FAIL_MODEL = The answer made no sense. Ask again.
+FAIL_SETUP = The setup of Spark is wrong.
+FAIL_NO_KEY = I found no key for the model.
+FAIL_MEMORY = There was not enough memory to think.
+FAIL_START = I cannot start Spark.
+FAIL_SPACE = There was no room for the recording.
+FAIL_END = I lost my thought. Ask again.
+FAIL_TIME = This takes too long. Ask again.
+
+# The menu
+MENU_TITLE = Settings
+MENU_RADIO = The radio does not answer
+MENU_OFFLINE = Not connected
+MENU_SENSES = Camera %s · microphone %s
+CAMERA_SEES = on
+CAMERA_SHUT = off
+MICROPHONE_HEARS = on
+MICROPHONE_DEAF = off
+MENU_ALOUD = Answers aloud · humor %d %%
+MENU_SILENT = Answers in text · humor %d %%
+MENU_BUTTON_PHOTO = Takes a photo
+MENU_BUTTON_TALK = Listens to a question
+MENU_NO_KEY = It needs a key for the model
+MENU_SLEEP_1 = Dark after a minute
+MENU_SLEEP_5 = Dark after 5 minutes
+MENU_SLEEP_15 = Dark after 15 minutes
+MENU_SLEEP_NEVER = Always on
+MENU_BATTERY = Battery %d %%%s
+MENU_DEVICE = Version and battery
+
+# Wi-Fi
+WIFI_TITLE = Wi-Fi
+WIFI_NO_ADDRESS = Waiting for an address
+WIFI_DEAD = wpa_supplicant does not answer
+WIFI_SCANS = Looking for networks…
+WIFI_EMPTY = No networks here
+WIFI_NEAR = Near you
+WIFI_REFRESH = Refresh
+WIFI_UNKNOWN = not for me
+PASSWORD = Password
+PASSWORD_ENTER = Join
+PASSWORD_STAYS = The password stays on this device.
+PASSWORD_SHORT = At least 8 characters.
+SPACE_KEY = space
+JOIN_TITLE = Connection
+JOIN_TRIES = Knocking. Ten seconds are usually enough.
+JOIN_REFUSED = No entry. The password is probably wrong.\nI go back to the last network.
+JOIN_RETRY = Try again
+JOIN_SAVED = Saved. Next time I will find it.
+JOIN_NOT_SAVED = Connected, but I could not save it.
+JOIN_QUESTION = I am online. Shall I save the network\nand join it after a restart?
+JOIN_SAVE = Save
+
+# Voice and character
+VOICE_TITLE = Voice and character
+VOICE_ALOUD = Answer aloud
+VOICE_ALOUD_ON = The text stays on the screen
+VOICE_ALOUD_OFF = Only text
+VOICE_VOLUME = Volume
+VOICE_HUMOR = Humor
+HUMOR_0 = Facts, numbers, silence.
+HUMOR_1 = I joke rarely, and never about you.
+HUMOR_2 = A warning: I enjoy this.
+HUMOR_3 = This was your choice.
+
+# Eyes and ears
+SENSES_TITLE = Eyes and ears
+SENSES_CAMERA = Camera
+SENSES_CAMERA_ON = It works only when you look
+SENSES_CAMERA_OFF = Closed until you turn it on
+SENSES_MICROPHONE = Microphone
+SENSES_MICROPHONE_ON = It listens only after a button
+SENSES_MICROPHONE_OFF = Off
+SENSES_ASK = Ask before sending
+SENSES_ASK_ON = I send only after a button
+SENSES_ASK_OFF = I send by myself
+SENSES_NOTE = No picture or sound leaves the device\nwithout your permission.
+
+# The mind
+MIND_TITLE = Mind
+MIND_SERVER = Server
+MIND_NO_SERVER = not set
+MIND_MODEL = Model
+MIND_NO_MODEL = not selected
+MIND_KEY = Key
+YES = yes
+NO = no
+MIND_NETWORK = Network
+MIND_ONLINE = Wi-Fi is on
+MIND_OFFLINE = offline
+MIND_CLOCK = Clock
+MIND_CLOCK_SET = correct
+MIND_CLOCK_BAD = not set
+MIND_READY = Your words and the board's readings go to\nthe server only with your question.
+MIND_NOT_READY = Use a computer to write the key into\nthe file /etc/spark/key.
+
+# Screen
+SCREEN_TITLE = Screen
+SCREEN_FIXED = This kernel cannot set the brightness.
+SCREEN_BRIGHTNESS = Brightness
+SCREEN_SLEEP = Dark without a touch
+SCREEN_SLEEP_1 = 1 min
+SCREEN_SLEEP_5 = 5 min
+SCREEN_SLEEP_15 = 15 min
+SCREEN_SLEEP_NEVER = Never
+SCREEN_NOTE = The first touch only wakes the screen.
+
+# Device
+DEVICE_TITLE = Device
+DEVICE_SYSTEM = System
+DEVICE_UPTIME = Running for
+DEVICE_BATTERY = Battery
+DEVICE_BATTERY_VALUE = %d %%%s, %d.%02d V
+DEVICE_ADDRESS = Address
+DEVICE_RESTARTS = Restarting…
+DEVICE_RESTART = Restart
+DEVICE_HOLD = Hold the button
+
+# The orange button
+BUTTON_TITLE = Orange button
+BUTTON_PRESS = Press
+BUTTON_JOB = One press
+BUTTON_TALK = Voice question
+BUTTON_PHOTO = Photo
+BUTTON_PHOTO_NOTE = The first press opens the camera, the second\ntakes a photo, the third gives it to Spark.
+BUTTON_TALK_NOTE = Press and speak. Press again to send.\nDuring an answer: a new question.
+
+# The slots
+LEFT_TITLE = Left slot
+RIGHT_TITLE = Right slot
+SLOT_CAMERA = I see the camera module
+SLOT_MODULE = I see a module
+SLOT_UNKNOWN = I do not know this one
+SLOT_QUESTION = What shall we connect?
+SLOT_RELEASE = Free the slot
+SLOT_CONNECTED = Connected
+SLOT_NOTE = It comes to the main page, at its side.\nHold its icon there to free the slot.
+SLOT_NOW = "Now: "
+SLOT_WORKS = works
+SLOT_NO_DRIVER = no driver yet
+WARN_CAMERA = Do not unplug a live camera
+WARN_POWER = Turn the board off first
+WARN_CAMERA_TEXT = You can plug it in live, but not unplug it.\nIt is safer to turn the board off: a short\npress on the button right of the USB port.
+WARN_POWER_TEXT = Short press on the button right of USB.\nWithout USB the battery still powers it.\nSignals are 3.3 V, and 5 V can burn them.
+PLAN_RIGHT = Turn the right side of the board to you,\nwith the orange button on top:
+PLAN_LEFT = Turn the left side of the board to you,\nwith the orange button on top:
+PLAN_MODULE_RIGHT = The screen to you, the module at the right:
+PLAN_MODULE_LEFT = The screen to you, the module at the left:
+PLAN_SCREEN = screen
+PLAN_BACK = back
+
+# The interfaces: a name, a tag of at most 5 letters, the use, the state and notes
+CAMERA_NAME = Camera
+CAMERA_TAG = CAM
+CAMERA_USE = A ready module, only at the left
+CAMERA_NOTES = The orange lens looks at you, and the\nflash LEDs look away from you.\nThe camera uses the full left slot.
+MODULE_NAME = Interaction module
+MODULE_TAG = MOD
+MODULE_USE = Light, motion, infrared, buttons
+MODULE_STATE = I see it, but cannot control it yet
+MODULE_NOTES = It fits both sides. The light sensor\n(yellow) is at the top at the right side,\nand at the bottom at the left one.
+I2C_NAME = I²C
+I2C_TAG = I²C
+I2C_USE = Sensors and small screens
+I2C_STATE = the bus is on, /dev/iic
+I2C_DEVICE = 3.3 V sensor
+I2C_NOTES = Both sides share one bus. The memories of\nthe modules use the addresses 50 and 51.
+UART_NAME = UART
+UART_TAG = UART
+UART_USE = A console and other boards
+UART_STATE = the system log uses it, 115200
+UART_DEVICE = 3.3 V adapter
+UART_NOTES = Cross the wires: TX to RX, and RX to TX.\nDo not connect the power of the adapter.\nThe case says UART: TX is nearer to IN.
+USB_NAME = USB for debugging
+USB_TAG = USB
+USB_USE = Serial/JTAG of the processor
+USB_STATE = the system does not turn it on
+USB_DEVICE = USB cable
+USB_NOTES = Do not use the red wire (+5 V).\nIt does not work with the camera module,\nwhich needs the same pins.
+GPIO_NAME = Digital pins
+GPIO_TAG = GPIO
+GPIO_USE = Buttons, LEDs, relays
+GPIO_DEVICE = LED
+GPIO_PLUS = 330 Ω, +
+GPIO_NOTES = Use the pins with numbers, but not 0, 1\nand 39. Relays and motors need a driver.
+ADC_NAME = Analog input
+ADC_TAG = ADC
+ADC_USE = Measure a voltage
+ADC_DEVICE = Potentiometer
+ADC_TOP = top
+ADC_WIPER = wiper
+ADC_BOTTOM = bottom
+ADC_NOTES = At most 3.3 V. The sound uses the CODEC\npins at the right side.
+DAC_NAME = Analog output
+DAC_TAG = DAC
+DAC_USE = A voltage from 0 to 3.3 V
+DAC_DEVICE = Amplifier input
+DAC_SIGNAL = signal
+DAC_NOTES = Do not connect a speaker directly:\nit needs an amplifier.
+TOUCH_NAME = Touch
+TOUCH_TAG = TCH
+TOUCH_USE = A pad in place of a button
+TOUCH_DEVICE = Pad
+TOUCH_FOIL = foil
+TOUCH_NOTES = One wire is enough, and a short one\nis better.
+POWER_NAME = Power
+POWER_TAG = 5 V
+POWER_USE = Input 5 V, outputs 5 and 3.3 V
+POWER_DEVICE = 5 V supply
+POWER_PLUS = +5 V
+POWER_NOTES = IN is the only input, exactly 5 V.\n3V and 5V are outputs for modules:\ndo not connect a supply to them.

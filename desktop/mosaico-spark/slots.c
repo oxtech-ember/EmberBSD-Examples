@@ -11,6 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "lang.h"
 #include "slots.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
@@ -103,84 +104,87 @@ static const char *const labels[2][PINS] = {
 struct wire {
 	uint8_t pin;
 	uint16_t color;
-	const char *end;	/* at the other device */
+	const char *label;	/* at the other device, or a text */
+	enum text text;
 };
 enum drawing { WIRES, CAMERA_PLAN, MODULE_PLAN };
 
 static const struct port {
-	const char *name, *tag, *use, *state;
+	enum text name, tag, use, state;
 	int works;		/* now, with this system */
 	enum icon icon;
 	unsigned int sides;
 	enum drawing drawing;
-	const char *device;
+	enum text device;
 	struct wire wires[2][5];
-	const char *notes;
+	enum text notes;
 } ports[PORT_LAST] = {
-	{ "Камера", "КАМ", "Готовый модуль, только слева", "работает", 1, ICON_CAMERA,
-	    1U << SIDE_LEFT, CAMERA_PLAN, NULL, { { { 0 } } },
-	    "Оранжевый объектив смотрит на тебя,\n"
-	    "вспышки — от тебя.\n"
-	    "Камера занимает весь левый разъём." },
-	{ "Модуль взаимодействия", "МОД", "Свет, движение, ИК, кнопки",
-	    "узнаю, управлять пока не умею", 0, ICON_CHIP, BOTH, MODULE_PLAN, NULL,
+	{ TEXT_CAMERA_NAME, TEXT_CAMERA_TAG, TEXT_CAMERA_USE, TEXT_SLOT_WORKS,
+	    1, ICON_CAMERA,
+	    1U << SIDE_LEFT, CAMERA_PLAN, TEXT_NONE, { { { 0 } } },
+	    TEXT_CAMERA_NOTES },
+	{ TEXT_MODULE_NAME, TEXT_MODULE_TAG, TEXT_MODULE_USE,
+	    TEXT_MODULE_STATE, 0, ICON_CHIP, BOTH, MODULE_PLAN, TEXT_NONE,
 	    { { { 0 } } },
-	    "Подходит к любой стороне. Датчик света\n"
-	    "(жёлтый) справа сверху, а слева снизу:\n"
-	    "модуль повёрнут на 180°." },
-	{ "I²C", "I²C", "Датчики и маленькие экраны", "шина включена, /dev/iic",
-	    1, ICON_CHIP, BOTH, WIRES, "Датчик 3,3 В",
-	    { { { 19, ORANGE, "VCC" }, { 20, MUTED, "GND" },
-	    { 16, MINT, "SDA" }, { 14, SKY, "SCL" } },
-	    { { 19, ORANGE, "VCC" }, { 20, MUTED, "GND" },
-	    { 16, MINT, "SDA" }, { 14, SKY, "SCL" } } },
-	    "Шина одна на обе стороны. Адреса 50 и 51\n"
-	    "заняты памятью модулей." },
-	{ "UART", "UART", "Консоль и другие платы",
-	    "занят журналом системы, 115200", 1, ICON_PLUG, 1U << SIDE_RIGHT, WIRES,
-	    "Адаптер 3,3 В",
-	    { { { 0 } }, { { 15, MINT, "RX" }, { 13, SKY, "TX" },
-	    { 20, MUTED, "GND" } } },
-	    "Крест-накрест: TX сюда, RX туда.\n"
-	    "Питание адаптера не соединяй. На корпусе\n"
-	    "подписано UART: TX ближе к IN." },
-	{ "USB для отладки", "USB", "Serial/JTAG процессора", "система его не включает",
-	    0, ICON_PLUG, 1U << SIDE_LEFT, WIRES, "Кабель USB",
-	    { { { 13, SKY, "D−" }, { 15, MINT, "D+" }, { 20, MUTED, "GND" } },
+	    TEXT_MODULE_NOTES },
+	{ TEXT_I2C_NAME, TEXT_I2C_TAG, TEXT_I2C_USE, TEXT_I2C_STATE,
+	    1, ICON_CHIP, BOTH, WIRES, TEXT_I2C_DEVICE,
+	    { { { 19, ORANGE, "VCC", TEXT_NONE },
+	    { 20, MUTED, "GND", TEXT_NONE },
+	    { 16, MINT, "SDA", TEXT_NONE }, { 14, SKY, "SCL", TEXT_NONE } },
+	    { { 19, ORANGE, "VCC", TEXT_NONE }, { 20, MUTED, "GND", TEXT_NONE },
+	    { 16, MINT, "SDA", TEXT_NONE }, { 14, SKY, "SCL", TEXT_NONE } } },
+	    TEXT_I2C_NOTES },
+	{ TEXT_UART_NAME, TEXT_UART_TAG, TEXT_UART_USE,
+	    TEXT_UART_STATE, 1, ICON_PLUG, 1U << SIDE_RIGHT, WIRES,
+	    TEXT_UART_DEVICE,
+	    { { { 0 } }, { { 15, MINT, "RX", TEXT_NONE },
+	    { 13, SKY, "TX", TEXT_NONE },
+	    { 20, MUTED, "GND", TEXT_NONE } } },
+	    TEXT_UART_NOTES },
+	{ TEXT_USB_NAME, TEXT_USB_TAG, TEXT_USB_USE, TEXT_USB_STATE,
+	    0, ICON_PLUG, 1U << SIDE_LEFT, WIRES, TEXT_USB_DEVICE,
+	    { { { 13, SKY, "D−", TEXT_NONE }, { 15, MINT, "D+", TEXT_NONE },
+	    { 20, MUTED, "GND", TEXT_NONE } },
 	    { { 0 } } },
-	    "Красный провод кабеля (+5 В) не нужен.\n"
-	    "С модулем камеры не работает: ей нужны\n"
-	    "эти же контакты." },
-	{ "Цифровые контакты", "GPIO", "Кнопки, светодиоды, реле", "драйвера пока нет",
-	    0, ICON_BUTTON, BOTH, WIRES, "Светодиод",
-	    { { { 11, MINT, "330 Ом, +" }, { 20, MUTED, "−" } },
-	    { { 11, MINT, "330 Ом, +" }, { 20, MUTED, "−" } } },
-	    "Подойдут контакты с номерами, кроме 0, 1\n"
-	    "и 39. Реле и моторы — через ключ." },
-	{ "Аналоговый вход", "ADC", "Измерить напряжение", "драйвера пока нет",
-	    0, ICON_MIND, BOTH, WIRES, "Потенциометр",
-	    { { { 19, ORANGE, "верх" }, { 1, MINT, "движок" },
-	    { 20, MUTED, "низ" } },
-	    { { 19, ORANGE, "верх" }, { 2, MINT, "движок" },
-	    { 20, MUTED, "низ" } } },
-	    "Не выше 3,3 В. Контакты CODEC справа\n"
-	    "заняты звуком." },
-	{ "Аналоговый выход", "DAC", "Напряжение от 0 до 3,3 В", "драйвера пока нет",
-	    0, ICON_SPEAKER, BOTH, WIRES, "Вход усилителя",
-	    { { { 12, MINT, "сигнал" }, { 20, MUTED, "GND" } },
-	    { { 12, MINT, "сигнал" }, { 20, MUTED, "GND" } } },
-	    "Динамик напрямую не подключай:\nнужен усилитель." },
-	{ "Касание", "TCH", "Площадка вместо кнопки", "драйвера пока нет", 0, ICON_BUTTON,
-	    BOTH, WIRES, "Площадка",
-	    { { { 6, MINT, "фольга" } }, { { 6, MINT, "фольга" } } },
-	    "Хватит одного провода, чем короче,\nтем лучше." },
-	{ "Питание", "5 В", "Вход 5 В, выходы 5 и 3,3 В", "работает", 1, ICON_BATTERY,
-	    BOTH, WIRES, "Блок 5 В",
-	    { { { 17, ORANGE, "+5 В" }, { 20, MUTED, "−" } },
-	    { { 17, ORANGE, "+5 В" }, { 20, MUTED, "−" } } },
-	    "IN — единственный вход, ровно 5 В.\n"
-	    "3V и 5V — это выходы для модулей:\n"
-	    "внешнее питание на них не подавай." },
+	    TEXT_USB_NOTES },
+	{ TEXT_GPIO_NAME, TEXT_GPIO_TAG, TEXT_GPIO_USE, TEXT_SLOT_NO_DRIVER,
+	    0, ICON_BUTTON, BOTH, WIRES, TEXT_GPIO_DEVICE,
+	    { { { 11, MINT, NULL, TEXT_GPIO_PLUS },
+	    { 20, MUTED, "−", TEXT_NONE } },
+	    { { 11, MINT, NULL, TEXT_GPIO_PLUS },
+	    { 20, MUTED, "−", TEXT_NONE } } },
+	    TEXT_GPIO_NOTES },
+	{ TEXT_ADC_NAME, TEXT_ADC_TAG, TEXT_ADC_USE, TEXT_SLOT_NO_DRIVER,
+	    0, ICON_MIND, BOTH, WIRES, TEXT_ADC_DEVICE,
+	    { { { 19, ORANGE, NULL, TEXT_ADC_TOP },
+	    { 1, MINT, NULL, TEXT_ADC_WIPER },
+	    { 20, MUTED, NULL, TEXT_ADC_BOTTOM } },
+	    { { 19, ORANGE, NULL, TEXT_ADC_TOP },
+	    { 2, MINT, NULL, TEXT_ADC_WIPER },
+	    { 20, MUTED, NULL, TEXT_ADC_BOTTOM } } },
+	    TEXT_ADC_NOTES },
+	{ TEXT_DAC_NAME, TEXT_DAC_TAG, TEXT_DAC_USE, TEXT_SLOT_NO_DRIVER,
+	    0, ICON_SPEAKER, BOTH, WIRES, TEXT_DAC_DEVICE,
+	    { { { 12, MINT, NULL, TEXT_DAC_SIGNAL },
+	    { 20, MUTED, "GND", TEXT_NONE } },
+	    { { 12, MINT, NULL, TEXT_DAC_SIGNAL },
+	    { 20, MUTED, "GND", TEXT_NONE } } },
+	    TEXT_DAC_NOTES },
+	{ TEXT_TOUCH_NAME, TEXT_TOUCH_TAG, TEXT_TOUCH_USE, TEXT_SLOT_NO_DRIVER,
+	    0, ICON_BUTTON,
+	    BOTH, WIRES, TEXT_TOUCH_DEVICE,
+	    { { { 6, MINT, NULL, TEXT_TOUCH_FOIL } },
+	    { { 6, MINT, NULL, TEXT_TOUCH_FOIL } } },
+	    TEXT_TOUCH_NOTES },
+	{ TEXT_POWER_NAME, TEXT_POWER_TAG, TEXT_POWER_USE, TEXT_SLOT_WORKS, 1,
+	    ICON_BATTERY,
+	    BOTH, WIRES, TEXT_POWER_DEVICE,
+	    { { { 17, ORANGE, NULL, TEXT_POWER_PLUS },
+	    { 20, MUTED, "−", TEXT_NONE } },
+	    { { 17, ORANGE, NULL, TEXT_POWER_PLUS },
+	    { 20, MUTED, "−", TEXT_NONE } } },
+	    TEXT_POWER_NOTES },
 };
 
 static const struct port *
@@ -201,19 +205,19 @@ slot_port(enum side side, size_t index)
 const char *
 port_name(int port)
 {
-	return find_port(port)->name;
+	return lang_text(find_port(port)->name);
 }
 
 const char *
 port_use(int port)
 {
-	return find_port(port)->use;
+	return lang_text(find_port(port)->use);
 }
 
 const char *
 port_tag(int port)
 {
-	return find_port(port)->tag;
+	return lang_text(find_port(port)->tag);
 }
 
 enum icon
@@ -287,9 +291,9 @@ draw_wires(enum side side, const struct port *port, int y)
 	const int screen = side == SIDE_RIGHT ? LEFT : LEFT + PLATE - SCREEN;
 
 	centered(SMALL, side == SIDE_RIGHT ? LEFT + 30 : LEFT + PLATE - 30, y,
-	    "экран", MUTED);
+	    T(PLAN_SCREEN), MUTED);
 	centered(SMALL, side == SIDE_RIGHT ? LEFT + PLATE - 26 : LEFT + 26, y,
-	    "спина", MUTED);
+	    T(PLAN_BACK), MUTED);
 	panel_round(LEFT, top, PLATE, height, 12, CARD);
 	panel_round(screen, top + 12, SCREEN - 4, height - 24, 5, BLACK);
 	for (int pin = 1; pin <= PINS; pin++) {
@@ -321,7 +325,7 @@ draw_wires(enum side side, const struct port *port, int y)
 		const int box = top + (height - size) / 2;
 
 		panel_round(BOX, box, LEFT + WIDE - BOX, size, 14, CARD);
-		centered(SMALL, (BOX + LEFT + WIDE) / 2, box + 8, port->device,
+		centered(SMALL, (BOX + LEFT + WIDE) / 2, box + 8, lang_text(port->device),
 		    CREAM);
 		for (int i = 0; i < count; i++) {
 			const struct wire *w = &wires[order[i]];
@@ -343,7 +347,8 @@ draw_wires(enum side side, const struct port *port, int y)
 			    (up ? from[i] - to : to - from[i]) + 3, w->color);
 			panel_fill(lane, to, BOX - lane + 2, 3, w->color);
 			panel_round(BOX - 4, to - 5, 13, 13, 6, w->color);
-			panel_text(SMALL, BOX + 18, to - 9, 130, w->end, CREAM);
+			panel_text(SMALL, BOX + 18, to - 9, 130, w->label != NULL ?
+			    w->label : lang_text(w->text), CREAM);
 		}
 	}
 	return top + height + 12;
@@ -412,15 +417,11 @@ warning(int y, int camera)
 	panel_round(LEFT, y, WIDE, height, 18, CARD);
 	panel_round(LEFT, y + 14, 4, height - 28, 2, ORANGE);
 	panel_icon(ICON_WARNING, 46, y + 14, ORANGE);
-	panel_text(BOLD, 88, y + 14, 350, camera ? "На ходу не вынимай" :
-	    "Сначала выключи плату", ORANGE);
+	panel_text(BOLD, 88, y + 14, 350, camera ? T(WARN_CAMERA) :
+	    T(WARN_POWER), ORANGE);
 	(void)lines(48, y + 46, camera ?
-	    "Вставить на ходу можно, вынуть — нельзя.\n"
-	    "Надёжнее выключить плату: коротко нажми\n"
-	    "кнопку справа от USB." :
-	    "Коротко нажми кнопку справа от USB.\n"
-	    "Вынуть кабель мало: внутри батарея.\n"
-	    "На сигналах 3,3 В, 5 В может их сжечь.", CREAM);
+	    T(WARN_CAMERA_TEXT) :
+	    T(WARN_POWER_TEXT), CREAM);
 	return y + height + 14;
 }
 
@@ -432,22 +433,20 @@ slot_draw_port(enum side side, int number, int y)
 	y = warning(y, port->drawing == CAMERA_PLAN);
 	if (port->drawing == WIRES) {
 		y = lines(LEFT, y, side == SIDE_RIGHT ?
-		    "Поверни плату правым боком к себе,\n"
-		    "оранжевая кнопка сверху:" :
-		    "Поверни плату левым боком к себе,\n"
-		    "оранжевая кнопка сверху:", MUTED) + 10;
+		    T(PLAN_RIGHT) :
+		    T(PLAN_LEFT), MUTED) + 10;
 		y = draw_wires(side, port, y);
 	} else {
 		y = lines(LEFT, y, side == SIDE_RIGHT ?
-		    "Экраном к себе, модуль справа:" :
-		    "Экраном к себе, модуль слева:", MUTED);
+		    T(PLAN_MODULE_RIGHT) :
+		    T(PLAN_MODULE_LEFT), MUTED);
 		y = draw_module(side, port->drawing, y);
 	}
-	y = lines(LEFT, y, port->notes, CREAM) + 8;
+	y = lines(LEFT, y, lang_text(port->notes), CREAM) + 8;
 	{
-		const int x = panel_text(SMALL, LEFT, y, 100, "Сейчас: ", MUTED);
+		const int x = panel_text(SMALL, LEFT, y, 100, T(SLOT_NOW), MUTED);
 
-		panel_text(SMALL, x, y, LEFT + WIDE - x, port->state,
+		panel_text(SMALL, x, y, LEFT + WIDE - x, lang_text(port->state),
 		    port->works ? MINT : SAND);
 	}
 	return y + LINE + 8;
@@ -457,6 +456,6 @@ int
 slot_draw_button(int y)
 {
 	draw_case(240 - CASE / 2, y + 16, 1);
-	centered(SMALL, 240, y + 16 + CASE / 2 - 11, "Нажми", CREAM);
+	centered(SMALL, 240, y + 16 + CASE / 2 - 11, T(BUTTON_PRESS), CREAM);
 	return y + CASE + 36;
 }

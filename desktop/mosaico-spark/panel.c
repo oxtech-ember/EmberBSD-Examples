@@ -44,6 +44,32 @@ static const struct {
 	    sizeof(font_title) / sizeof(font_title[0]), FONT_TITLE_HEIGHT }
 };
 
+/* Chinese letters are squares. There are thousands, so the program reads only
+ * those that it needs: 2 bits for a pixel, after the sorted codes. */
+#define HAN 0x2e80
+static const uint8_t han_small[] = {
+#embed "kit/han-small.bin"
+};
+static const uint8_t han_bold[] = {
+#embed "kit/han-bold.bin"
+};
+static const uint8_t han_title[] = {
+#embed "kit/han-title.bin"
+};
+/* In the order of enum font. */
+static const struct han {
+	const uint8_t *data;
+	size_t count;
+	int size, height, top;
+} hans[] = {
+	{ han_small, HAN_SMALL_COUNT, HAN_SMALL_SIZE, HAN_SMALL_HEIGHT,
+	    HAN_SMALL_TOP },
+	{ han_bold, HAN_BOLD_COUNT, HAN_BOLD_SIZE, HAN_BOLD_HEIGHT,
+	    HAN_BOLD_TOP },
+	{ han_title, HAN_TITLE_COUNT, HAN_TITLE_SIZE, HAN_TITLE_HEIGHT,
+	    HAN_TITLE_TOP }
+};
+
 /* The compiler packs the images. A letter needs a part of many rows, so read
  * all of them one time. */
 static int
@@ -293,14 +319,137 @@ find_glyph(enum font font, uint32_t code)
 	return code == '?' ? &fonts[font].glyphs[0] : find_glyph(font, '?');
 }
 
+/* A letter comes from one of two places. */
+struct letter {
+	const struct glyph *glyph;
+	const struct han *han;	/* or NULL */
+	const uint8_t *square;
+	int y;			/* of the square, below the top of the line */
+	int advance;
+};
+
+static const uint8_t *
+find_square(const struct han *h, uint32_t code)
+{
+	size_t low = 0, high = h->count;
+
+	while (low < high) {
+		const size_t middle = (low + high) / 2;
+		const uint32_t at = h->data[2 * middle] |
+		    (uint32_t)h->data[2 * middle + 1] << 8;
+
+		if (at == code)
+			return h->data + 2 * h->count + middle *
+			    (((size_t)h->size * h->height + 3) / 4);
+		if (at < code)
+			low = middle + 1;
+		else
+			high = middle;
+	}
+	return NULL;
+}
+
+static struct letter
+find_letter(enum font font, uint32_t code)
+{
+	struct letter l = { .glyph = NULL };
+
+	/* Only the small font has all Chinese letters. */
+	for (int i = (int)font; code >= HAN && i >= 0; i--) {
+		const struct han *h = &hans[i];
+
+		l.square = find_square(h, code);
+		if (l.square == NULL)
+			continue;
+		l.han = h;
+		l.y = h->top + (fonts[font].height - fonts[i].height) / 2;
+		l.advance = h->size;
+		return l;
+	}
+	l.glyph = find_glyph(font, code);
+	l.advance = l.glyph->advance;
+	return l;
+}
+
+static unsigned int
+square_alpha(const struct letter *l, int x, int y)
+{
+	const int at = y * l->han->size + x;
+
+	return (l->square[at / 4] >> (6 - 2 * (at % 4)) & 3) * 21U;
+}
+
 int
 panel_text_width(enum font font, const char *text)
 {
 	int width = 0;
 
 	while (*text != '\0')
-		width += find_glyph(font, next_code(&text))->advance;
+		width += find_letter(font, next_code(&text)).advance;
 	return width;
+}
+
+/* A line does not start with these, and does not end with the others. */
+static int
+is_one_of(uint32_t code, const char *set)
+{
+	while (*set != '\0')
+		if (next_code(&set) == code)
+			return 1;
+	return 0;
+}
+
+size_t
+panel_line(enum font font, const char *text, int limit)
+{
+	const char *at = text;
+	uint32_t before = 0;
+	size_t best = 0;
+	int width = 0;
+
+	while (*at != '\0') {
+		const char *next = at;
+		const uint32_t code = next_code(&next);
+
+		if (before == ' ' || ((code >= HAN || before >= HAN) &&
+		    code != ' ' && !is_one_of(code, "，。、；：？！）》」』”’…%,.;:?!)") &&
+		    !is_one_of(before, "（《「『“‘(")))
+			best = (size_t)(at - text);
+		width += find_letter(font, code).advance;
+		if (width > limit && code != ' ')
+			return best != 0 ? best : at != text ?
+			    (size_t)(at - text) : (size_t)(next - text);
+		before = code;
+		at = next;
+	}
+	return (size_t)(at - text);
+}
+
+static void
+stamp_letter(enum font font, const struct letter *l, int x, int y,
+    uint16_t color)
+{
+	int height, skip;
+
+	if (l->han == NULL) {
+		stamp(fonts[font].node, l->glyph->x, l->glyph->y,
+		    l->glyph->width, fonts[font].height, x + l->glyph->left, y,
+		    color);
+		return;
+	}
+	y += l->y;
+	height = l->han->height;
+	if (x < 0 || x + l->han->size > SIZE || !rows(&y, &height, &skip))
+		return;
+	for (int j = 0; j < height; j++)
+		for (int i = 0; i < l->han->size; i++) {
+			const unsigned int alpha = square_alpha(l, i, skip + j);
+			uint16_t *p = pixels + (y + j) * SIZE + x + i;
+
+			if (alpha != 0)
+				*p = alpha == 63 ? color :
+				    panel_blend(*p, color, alpha);
+		}
 }
 
 int
@@ -308,20 +457,18 @@ panel_text(enum font font, int x, int y, int limit, const char *text,
     uint16_t color)
 {
 	const int cut = panel_text_width(font, text) > limit;
-	const struct glyph *dots = find_glyph(font, 0x2026);
-	const int end = x + limit - (cut ? dots->advance : 0);
+	const struct letter dots = find_letter(font, 0x2026);
+	const int end = x + limit - (cut ? dots.advance : 0);
 
 	while (*text != '\0') {
-		const struct glyph *g = find_glyph(font, next_code(&text));
+		const struct letter l = find_letter(font, next_code(&text));
 
-		if (cut && x + g->advance > end) {
-			stamp(fonts[font].node, dots->x, dots->y, dots->width,
-			    fonts[font].height, x + dots->left, y, color);
-			return x + dots->advance;
+		if (cut && x + l.advance > end) {
+			stamp_letter(font, &dots, x, y, color);
+			return x + dots.advance;
 		}
-		stamp(fonts[font].node, g->x, g->y, g->width,
-		    fonts[font].height, x + g->left, y, color);
-		x += g->advance;
+		stamp_letter(font, &l, x, y, color);
+		x += l.advance;
 	}
 	return x;
 }
@@ -335,10 +482,25 @@ panel_label(uint16_t *out, int width, int height, int x, int y,
 	uint16_t line[64];
 
 	while (*text != '\0') {
-		const struct glyph *g = find_glyph(SMALL, next_code(&text));
-		const int left = x + g->left;
+		const struct letter l = find_letter(SMALL, next_code(&text));
+		const struct glyph *g = l.glyph;
+		int left = x;
 
-		x += g->advance;
+		x += l.advance;
+		if (l.han != NULL) {
+			for (int j = 0; j < l.han->height; j++)
+				for (int i = 0; i < l.han->size; i++) {
+					const int row = y + l.y + j;
+					uint16_t *p = out + row * width + left + i;
+
+					if (row >= 0 && row < height &&
+					    left + i >= 0 && left + i < width)
+						*p = panel_blend(*p, color,
+						    square_alpha(&l, i, j));
+				}
+			continue;
+		}
+		left += g->left;
 		if (left < 0 || left + g->width > width || g->width > 64)
 			continue;
 		for (int j = 0; j < fonts[SMALL].height; j++) {

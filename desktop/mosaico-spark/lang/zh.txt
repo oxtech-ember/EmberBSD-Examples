@@ -1,0 +1,301 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 EmberBSD contributors.
+# The Chinese texts of Spark. See README.md, "Languages".
+
+# Languages
+LANGUAGE_NAME = 中文
+LANGUAGE_TITLE = 语言
+LANGUAGE_ROW = 语言 · Language
+LANGUAGE_CHOICE = 界面和对话语言
+LANGUAGE_NOTE = 我也用这种语言听和回答。
+
+# For the model: the end of its role. The number is the humor.
+ROLE_NOTE = 始终用简体中文回答。幽默感：%d（满分 100）。
+
+# The main page and the camera: make-art.py draws these
+SAY_HELLO = 今天研究什么？
+SAY_FREE = 插槽已释放。\n断电后再拔出。
+SAY_DEAF = 你已将它关闭。\n可在设置中打开。
+DO_TALK = 说话
+AIM = 给我看看
+CAMERA_WAIT = 正在睁眼
+CAMERA_NONE = 找不到摄像头
+DO_SHOT = 拍照
+DO_USE = 用这张
+DO_RETAKE = 重拍
+
+# Units
+KB_PER_SECOND = KB/s
+UPTIME_MINUTES = %ld 分钟
+UPTIME_HOURS = %ld 小时 %ld 分钟
+
+# Common words
+CLOSE = 关闭
+CANCEL = 取消
+SEND = 发送
+DONE = 完成
+NOT_NOW = 不用
+CHARGING = ，充电中
+
+# Questions to touch
+ASK_FEEL = 你感觉怎么样？
+ASK_BATTERY = 电池还剩多少？
+ASK_WIFI = Wi-Fi 信号好吗？
+ASK_MEMORY = 你的内存够用吗？
+ASK_LOG = 日志里有什么新内容？
+ASK_DARKER = 把屏幕调暗一点
+PHOTO_WHAT = 这是什么？
+PHOTO_WRONG = 这里有什么问题？
+PHOTO_READ = 读出上面的文字
+PHOTO_HOW = 它是怎么工作的？
+
+# A question
+LISTEN_LOST = 照片没有保存。可以问开发板的问题：
+LISTEN_PHOTO = 请就照片提问，也可以点选：
+LISTEN = 我在听。也可以点选问题：
+TOUCH_TO_ASK = 点选一个问题：
+MICROPHONE_OFF = 麦克风已关闭。点选一个问题：
+SEND_PHOTO = 发送照片吗？
+SEND_VOICE = 发送 %d 秒录音吗？
+SEND_BOTH = 发送照片和 %d 秒录音吗？
+RECIPIENT = 接收方：%s
+RECIPIENT_READS = 模型可以读取开发板的数据。
+
+# During the answer
+HEARING = 正在识别语音…
+LOOKING = 正在看照片…
+THINKING = 正在思考…
+NET_WAITS = 等待回答 · %d 秒
+NET_SENDS = 正在发送 · %d KB
+NET_GETS = 正在接收 · %d KB
+READ_STATE = 负载和内存
+READ_BATTERY = 电池
+READ_MOTION = 运动和罗盘
+READ_WIFI = Wi-Fi
+READ_STORAGE = 存储空间
+READ_PROGRAMS = 程序
+READ_LOG = 内核日志
+SPEECH_LOADS = 正在加载语音…
+SPEECH_NONE = 暂时没有语音，请阅读：
+STOP = 停止
+REPEAT = 重试
+NEXT_QUESTION = 继续提问
+
+# Why there is no answer
+FAIL_KEY = 密钥无效，请检查。
+FAIL_LIMIT = 模型正忙，请稍后再问。
+FAIL_NETWORK = 连接不到模型，请检查网络。
+FAIL_VOICE = 服务器无法识别语音，请点选问题。
+FAIL_PHOTO = 无法读取照片，请重拍。
+FAIL_SPEECH = 没听清，请再说一遍。
+FAIL_MODEL = 模型的回答无法理解，请再问一次。
+FAIL_SETUP = Spark 的配置有误。
+FAIL_NO_KEY = 找不到模型密钥。
+FAIL_MEMORY = 内存不足，无法思考。
+FAIL_START = 无法启动 Spark。
+FAIL_SPACE = 没有空间保存录音。
+FAIL_END = 思路中断了，请再问一次。
+FAIL_TIME = 思考时间太长，请再问一次。
+
+# The menu
+MENU_TITLE = 设置
+MENU_RADIO = 无线模块没有响应
+MENU_OFFLINE = 未连接
+MENU_SENSES = 摄像头%s · 麦克风%s
+CAMERA_SEES = 已开
+CAMERA_SHUT = 已关
+MICROPHONE_HEARS = 已开
+MICROPHONE_DEAF = 已关
+MENU_ALOUD = 语音回答 · 幽默 %d %%
+MENU_SILENT = 文字回答 · 幽默 %d %%
+MENU_BUTTON_PHOTO = 拍照
+MENU_BUTTON_TALK = 听你提问
+MENU_NO_KEY = 需要模型密钥
+MENU_SLEEP_1 = 1 分钟后熄屏
+MENU_SLEEP_5 = 5 分钟后熄屏
+MENU_SLEEP_15 = 15 分钟后熄屏
+MENU_SLEEP_NEVER = 常亮
+MENU_BATTERY = 电量 %d %%%s
+MENU_DEVICE = 版本和电池
+
+# Wi-Fi
+WIFI_TITLE = Wi-Fi
+WIFI_NO_ADDRESS = 正在等待地址
+WIFI_DEAD = wpa_supplicant 没有响应
+WIFI_SCANS = 正在搜索网络…
+WIFI_EMPTY = 附近没有网络
+WIFI_NEAR = 附近的网络
+WIFI_REFRESH = 刷新
+WIFI_UNKNOWN = 不支持
+PASSWORD = 密码
+PASSWORD_ENTER = 加入
+PASSWORD_STAYS = 密码只保存在本设备上。
+PASSWORD_SHORT = 至少 8 个字符。
+SPACE_KEY = 空格
+JOIN_TITLE = 连接
+JOIN_TRIES = 正在连接，通常十秒就够了。
+JOIN_REFUSED = 连接被拒绝，密码可能不对。\n正在恢复之前的网络。
+JOIN_RETRY = 再试一次
+JOIN_SAVED = 已记住，下次会自动连接。
+JOIN_NOT_SAVED = 已连接，但保存失败。
+JOIN_QUESTION = 已联网。要记住这个网络，\n重启后自动连接吗？
+JOIN_SAVE = 记住
+
+# Voice and character
+VOICE_TITLE = 声音和性格
+VOICE_ALOUD = 语音回答
+VOICE_ALOUD_ON = 屏幕上仍显示文字
+VOICE_ALOUD_OFF = 只显示文字
+VOICE_VOLUME = 音量
+VOICE_HUMOR = 幽默感
+HUMOR_0 = 事实、数字、安静。
+HUMOR_1 = 偶尔开玩笑，但不拿你开玩笑。
+HUMOR_2 = 提醒一下：我很享受。
+HUMOR_3 = 这可是你自己选的。
+
+# Eyes and ears
+SENSES_TITLE = 眼睛和耳朵
+SENSES_CAMERA = 摄像头
+SENSES_CAMERA_ON = 只在查看时开启
+SENSES_CAMERA_OFF = 关闭，直到你打开它
+SENSES_MICROPHONE = 麦克风
+SENSES_MICROPHONE_ON = 只在按下按钮后收听
+SENSES_MICROPHONE_OFF = 已关闭
+SENSES_ASK = 发送前询问
+SENSES_ASK_ON = 只在按下按钮后发送
+SENSES_ASK_OFF = 自动发送
+SENSES_NOTE = 未经许可，画面和声音\n不会离开本设备。
+
+# The mind
+MIND_TITLE = 大脑
+MIND_SERVER = 服务器
+MIND_NO_SERVER = 未设置
+MIND_MODEL = 模型
+MIND_NO_MODEL = 未选择
+MIND_KEY = 密钥
+YES = 有
+NO = 无
+MIND_NETWORK = 网络
+MIND_ONLINE = Wi-Fi 已连接
+MIND_OFFLINE = 无网络
+MIND_CLOCK = 时钟
+MIND_CLOCK_SET = 已校准
+MIND_CLOCK_BAD = 未校准
+MIND_READY = 只有在你提问时，你的话和\n开发板的数据才会发送到服务器。
+MIND_NOT_READY = 请用电脑把密钥写入文件\n/etc/spark/key。
+
+# Screen
+SCREEN_TITLE = 屏幕
+SCREEN_FIXED = 此内核无法调节亮度。
+SCREEN_BRIGHTNESS = 亮度
+SCREEN_SLEEP = 无触摸时熄屏
+SCREEN_SLEEP_1 = 1 分钟
+SCREEN_SLEEP_5 = 5 分钟
+SCREEN_SLEEP_15 = 15 分钟
+SCREEN_SLEEP_NEVER = 从不
+SCREEN_NOTE = 第一次触摸只唤醒屏幕。
+
+# Device
+DEVICE_TITLE = 设备
+DEVICE_SYSTEM = 系统
+DEVICE_UPTIME = 已运行
+DEVICE_BATTERY = 电池
+DEVICE_BATTERY_VALUE = %d %%%s，%d.%02d V
+DEVICE_ADDRESS = 地址
+DEVICE_RESTARTS = 正在重启…
+DEVICE_RESTART = 重启
+DEVICE_HOLD = 请按住按钮
+
+# The orange button
+BUTTON_TITLE = 橙色按钮
+BUTTON_PRESS = 按下
+BUTTON_JOB = 按一下
+BUTTON_TALK = 语音提问
+BUTTON_PHOTO = 拍照
+BUTTON_PHOTO_NOTE = 第一次按下打开摄像头，第二次拍照，\n第三次把照片交给 Spark。
+BUTTON_TALK_NOTE = 按下后说话，再按一次发送。\n回答时按下可以提新问题。
+
+# The slots
+LEFT_TITLE = 左侧插槽
+RIGHT_TITLE = 右侧插槽
+SLOT_CAMERA = 检测到摄像头模块
+SLOT_MODULE = 检测到模块
+SLOT_UNKNOWN = 不认识这个模块
+SLOT_QUESTION = 要连接什么？
+SLOT_RELEASE = 释放插槽
+SLOT_CONNECTED = 已连接
+SLOT_NOTE = 它会显示在主页对应的一侧。\n在那里长按图标即可释放插槽。
+SLOT_NOW = 当前：
+SLOT_WORKS = 可以使用
+SLOT_NO_DRIVER = 暂无驱动
+WARN_CAMERA = 通电时不要拔出
+WARN_POWER = 请先关闭开发板
+WARN_CAMERA_TEXT = 通电时可以插入，但不能拔出。\n最好先关闭开发板：短按 USB\n接口右侧的按钮。
+WARN_POWER_TEXT = 短按 USB 接口右侧的按钮。\n只拔线不够：里面有电池。\n信号为 3.3 V，5 V 可能烧坏它们。
+PLAN_RIGHT = 将开发板右侧朝向自己，\n橙色按钮在上：
+PLAN_LEFT = 将开发板左侧朝向自己，\n橙色按钮在上：
+PLAN_MODULE_RIGHT = 屏幕朝向自己，模块在右：
+PLAN_MODULE_LEFT = 屏幕朝向自己，模块在左：
+PLAN_SCREEN = 屏幕
+PLAN_BACK = 背面
+
+# The interfaces: a name, a tag of at most 5 letters, the use, the state and notes
+CAMERA_NAME = 摄像头
+CAMERA_TAG = 相机
+CAMERA_USE = 现成模块，只能插左侧
+CAMERA_NOTES = 橙色镜头朝向你，\n闪光灯背向你。\n摄像头占用整个左侧插槽。
+MODULE_NAME = 交互模块
+MODULE_TAG = 模块
+MODULE_USE = 光线、运动、红外、按键
+MODULE_STATE = 能识别，暂不能控制
+MODULE_NOTES = 两侧都可以插。光线传感器（黄色）\n在右侧时位于上方，在左侧时位于\n下方：模块旋转了 180°。
+I2C_NAME = I²C
+I2C_TAG = I²C
+I2C_USE = 传感器和小屏幕
+I2C_STATE = 总线已启用，/dev/iic
+I2C_DEVICE = 3.3 V 传感器
+I2C_NOTES = 两侧共用一条总线。地址 50 和 51\n已被模块存储器占用。
+UART_NAME = UART
+UART_TAG = UART
+UART_USE = 控制台和其他开发板
+UART_STATE = 系统日志占用，115200
+UART_DEVICE = 3.3 V 适配器
+UART_NOTES = 交叉连接：TX 接 RX，RX 接 TX。\n不要连接适配器的电源。外壳上标有\nUART：TX 更靠近 IN。
+USB_NAME = USB 调试
+USB_TAG = USB
+USB_USE = 处理器的 Serial/JTAG
+USB_STATE = 系统未启用
+USB_DEVICE = USB 线
+USB_NOTES = 不要接线缆的红线（+5 V）。\n不能与摄像头模块同时使用：\n两者占用相同的引脚。
+GPIO_NAME = 数字引脚
+GPIO_TAG = GPIO
+GPIO_USE = 按键、LED、继电器
+GPIO_DEVICE = LED
+GPIO_PLUS = 330 Ω，+
+GPIO_NOTES = 可用带编号的引脚，0、1 和 39 除外。\n继电器和电机需要驱动电路。
+ADC_NAME = 模拟输入
+ADC_TAG = ADC
+ADC_USE = 测量电压
+ADC_DEVICE = 电位器
+ADC_TOP = 上端
+ADC_WIPER = 滑动端
+ADC_BOTTOM = 下端
+ADC_NOTES = 不得超过 3.3 V。右侧的 CODEC 引脚\n已被音频占用。
+DAC_NAME = 模拟输出
+DAC_TAG = DAC
+DAC_USE = 0 到 3.3 V 的电压
+DAC_DEVICE = 放大器输入
+DAC_SIGNAL = 信号
+DAC_NOTES = 不要直接连接扬声器：\n需要放大器。
+TOUCH_NAME = 触摸
+TOUCH_TAG = 触摸
+TOUCH_USE = 用触摸片代替按键
+TOUCH_DEVICE = 触摸片
+TOUCH_FOIL = 箔片
+TOUCH_NOTES = 一根线就够，越短越好。
+POWER_NAME = 电源
+POWER_TAG = 5 V
+POWER_USE = 输入 5 V，输出 5 V 和 3.3 V
+POWER_DEVICE = 5 V 电源
+POWER_PLUS = +5 V
+POWER_NOTES = IN 是唯一的输入，必须是 5 V。\n3V 和 5V 是给模块供电的输出：\n不要把外部电源接到它们上面。
