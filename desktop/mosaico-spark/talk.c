@@ -15,11 +15,11 @@
 #include <unistd.h>
 
 #include "device.h"
-#include "translate.h"
-#include "panel.h"
+#include "mosaico-spark.h"
 #include "say.h"
 #include "settings.h"
 #include "talk.h"
+#include "translate.h"
 
 #ifndef TALK_PROGRAM
 #define TALK_PROGRAM "/usr/bin/agent-lua"
@@ -33,24 +33,23 @@
 #endif
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NEVER UINT64_MAX
-#define LEFT 28
-#define WIDE 424
-#define LINE 26
-#define ANSWER_TOP 314
-#define BUTTONS 414
+#define N(name) eqml_spark_node_##name
+#define P(name) eqml_spark_property_##name
+#define T(name) eqml_spark_text_##name
+#define STEPS eqml_spark_count_talkPage_steps
 #define RATE 16000		/* bytes of mu-law sound per second */
 #define LONGEST (10 * RATE)
 #define SHORTEST (RATE / 2)
 #define BLOCK 1024		/* 64 ms */
 #define LIMIT_MS 90000		/* for one answer */
-#define SLIP 24
+#define LATE_MS 800		/* a touch for the end of the speech */
 #define LOOK_MS 200		/* at the state of the speech */
 #define TRAFFIC_MS 400
 #define PACKET 1500		/* an answer to a packet is much shorter */
 #define NOISE 600		/* other devices send this much to all */
 
+/* The numbers of talkState in Spark.qml. */
 enum state { ASKING, CONFIRM, WORKING, ANSWERED };
-enum action { NONE, FINISH, SEND, LEAVE, AGAIN, PICK, QUIET };
 
 static const char *const questions[] = {
 	QT_TRANSLATE_NOOP("Talk", "How do you feel?"),
@@ -83,7 +82,7 @@ static struct {
 	char line[4096];
 	size_t length;
 	char question[512], answer[2048];
-	char steps[4][64];
+	char steps[STEPS][64];
 	int step_count, failed;
 	int speaking, mute;	/* the answer has a voice, or cannot get one */
 	int reserve;		/* percent of the sound before it continues */
@@ -94,15 +93,9 @@ static struct {
 	int sent;			/* the request, or a part of it */
 	uint64_t traffic_at, moved_at;
 	unsigned int first;	/* of the questions on the page */
-	int scroll, height;
-	struct zone {
-		int x, y, width, height;
-		enum action action;
-		int value;
-	} zones[6], down;
-	size_t zone_count;
-	int touched, moved, down_y, last_y;
-	int drawing, leave;
+	int fresh;		/* show the answer from its start */
+	int changed;		/* the properties are old */
+	int leave;
 } t = { .microphone = -1, .voice = -1, .child = -1, .input = -1,
     .output = -1, .mood = MOOD_CALM };
 
@@ -207,7 +200,7 @@ stop_child(void)
 	if (t.speaking) {
 		t.speaking = 0;
 		t.mood = MOOD_CALM;
-		t.drawing = 1;
+		t.changed = 1;
 	}
 }
 
@@ -220,8 +213,8 @@ fail(const char *text)
 	t.failed = 1;
 	t.state = ANSWERED;
 	t.mood = MOOD_SAD;
-	t.scroll = 0;
-	t.drawing = 1;
+	t.fresh = 1;
+	t.changed = 1;
 }
 
 /* Start Spark with the recording, or with a written question. */
@@ -294,7 +287,7 @@ ask(const char *question, uint64_t now)
 		}
 	}
 	t.length = 0;
-	t.step_count = t.failed = t.scroll = t.mute = 0;
+	t.step_count = t.failed = t.mute = 0;
 	t.until = now + LIMIT_MS;
 	(void)device_traffic(&t.last);
 	t.network = WAITS;
@@ -303,7 +296,7 @@ ask(const char *question, uint64_t now)
 	t.traffic_at = now + TRAFFIC_MS;
 	t.state = WORKING;
 	t.mood = MOOD_THINKS;
-	t.drawing = 1;
+	t.changed = 1;
 }
 
 static void
@@ -315,7 +308,7 @@ listen(int microphone)
 	t.picked = NULL;
 	t.level = t.noise = t.blocks = t.loud = 0;
 	t.spoke_at = NEVER;
-	t.drawing = 1;
+	t.changed = 1;
 	if (!microphone)
 		return;
 	(void)unlink(TALK_VOICE);
@@ -343,19 +336,16 @@ talk_drop_photo(void)
 	t.photo = 0;
 }
 
-int
+void
 talk_open(int photo, int microphone)
 {
-	if (panel_open() == -1)
-		return -1;
 	(void)mkdir(TALK_DIRECTORY, 0700);
 	/* If there was no room for the file, ask without the picture. */
 	t.photo = photo && access(TALK_PHOTO, R_OK) == 0;
 	t.lost = photo && !t.photo;
 	t.first = 0;
-	t.leave = t.touched = t.moved = 0;
+	t.leave = 0;
 	listen(microphone);
-	return 0;
 }
 
 void
@@ -372,7 +362,11 @@ talk_close(struct eqml_ui *ui)
 	talk_stop();
 	explicit_memset(t.question, 0, sizeof(t.question));
 	explicit_memset(t.answer, 0, sizeof(t.answer));
-	panel_close(ui);
+	explicit_memset(t.line, 0, sizeof(t.line));
+	t.length = 0;
+	/* The Runtime clears the old text. */
+	(void)eqml_ui_set(ui, T(question), "");
+	(void)eqml_ui_set(ui, T(answerText), "");
 }
 
 enum mood
@@ -403,11 +397,11 @@ end_recording(int permitted, uint64_t now)
 	if (t.recorded < SHORTEST) {
 		(void)unlink(TALK_VOICE);
 		t.mood = MOOD_CALM;
-		t.drawing = 1;
+		t.changed = 1;
 	} else if (settings.ask_outside && !permitted) {
 		t.state = CONFIRM;
 		t.mood = MOOD_CALM;
-		t.drawing = 1;
+		t.changed = 1;
 	} else {
 		ask(NULL, now);
 	}
@@ -440,14 +434,14 @@ record(uint64_t now)
 			if (++t.loud > 3)
 				t.spoke_at = now;
 		}
-		t.drawing = 1;
+		t.changed = 1;
 		if (t.recorded >= LONGEST)
 			break;
 	}
 	if (length == -1 && errno != EAGAIN && errno != EINTR) {
 		stop_recording();
 		t.mood = MOOD_CALM;
-		t.drawing = 1;
+		t.changed = 1;
 	} else if (t.recorded >= LONGEST ||
 	    (t.spoke_at != NEVER && now >= t.spoke_at + 1600)) {
 		end_recording(0, now);
@@ -511,7 +505,7 @@ take_event(char *line, uint64_t now)
 	};
 	const char *kind = next_field(&line);
 
-	t.drawing = 1;
+	t.changed = 1;
 	if (strcmp(kind, "heard") == 0) {
 		(void)snprintf(t.question, sizeof(t.question), "%s", line);
 	} else if (strcmp(kind, "read") == 0) {
@@ -539,6 +533,7 @@ take_event(char *line, uint64_t now)
 	} else if (strcmp(kind, "answer") == 0) {
 		(void)snprintf(t.answer, sizeof(t.answer), "%s", line);
 		t.state = ANSWERED;
+		t.fresh = 1;
 		t.mood = MOOD_HAPPY;
 	} else if (strcmp(kind, "speak") == 0) {
 		t.speaking = 1;
@@ -623,23 +618,17 @@ look_at_traffic(uint64_t now)
 		t.network = WAITS;
 	}
 	t.last = n;
-	t.drawing = 1;
+	t.changed = 1;
 }
 
-static void
-network_text(char *text, size_t size)
+/* Seconds of silence, or KB of this step. */
+static int
+network_amount(void)
 {
-	const uint64_t bytes = t.network == SENDS ? t.last.sent - t.base.sent :
-	    t.last.received - t.base.received;
-
 	if (t.network == WAITS)
-		(void)snprintf(text, size, translate("Talk", "Waiting · %d s"),
-		    (int)((t.traffic_at - t.moved_at) / 1000));
-	else
-		(void)snprintf(text, size, t.network == SENDS ?
-		    translate("Talk", "Sending · %d KB") :
-		    translate("Talk", "Receiving · %d KB"), (int)((bytes +
-		    1023) / 1024));
+		return (int)((t.traffic_at - t.moved_at) / 1000);
+	return (int)(((t.network == SENDS ? t.last.sent - t.base.sent :
+	    t.last.received - t.base.received) + 1023) / 1024);
 }
 
 /* Another player has no such file, so regard it as playing. */
@@ -658,263 +647,133 @@ look_at_speech(uint64_t now)
 	if (byte != t.reserve) {
 		t.reserve = byte;
 		t.mood = byte < 100 ? MOOD_WAITS : MOOD_SPEAKS;
-		t.drawing = 1;
+		t.changed = 1;
 	}
 }
 
+/* Give all values to Talk.qml. */
 static int
-zone(int x, int y, int width, int height, enum action action, int value)
+show(struct eqml_ui *ui)
 {
-	if (t.zone_count == COUNT(t.zones))
-		return 0;
-	t.zones[t.zone_count++] = (struct zone){ x, y, width, height, action,
-	    value };
-	return t.touched && !t.moved && t.down.action == action &&
-	    t.down.value == value;
-}
+	const char *const *list = t.photo ? photo_questions : questions;
+	const unsigned int count = t.photo ? COUNT(photo_questions) :
+	    COUNT(questions);
+	const int width = t.level * 60 / (3 * t.noise + 100);
+	const struct { size_t property; int value; } values[] = {
+		{ P(talkState), t.state },
+		{ P(microphone), settings.microphone },
+		{ P(listening), t.microphone != -1 },
+		{ P(loudness), width < 8 ? 8 : width > 200 ? 200 : width },
+		{ P(photo), t.photo }, { P(photoLost), t.lost },
+		{ P(written), t.picked != NULL },
+		{ P(seconds), (int)((t.recorded + RATE / 2) / RATE) },
+		{ P(stepCount), t.step_count }, { P(network), t.network },
+		{ P(networkAmount), network_amount() },
+		{ P(failed), t.failed }, { P(mute), t.mute },
+		{ P(speaking), t.speaking }, { P(reserve), t.reserve }
+	};
+	/* The program and the model can send wrong bytes. */
+	char text[sizeof(t.answer) + 4];
 
-static void
-button(int x, int width, const char *label, enum action action, int strong)
-{
-	const int on = zone(x, BUTTONS, width, 66, action, 0);
+	for (size_t i = 0; i < COUNT(values); i++)
+		if (eqml_ui_set_int(ui, values[i].property,
+		    values[i].value) == -1)
+			return -1;
+	for (size_t i = 0; i < eqml_spark_count_talkPage_questions; i++)
+		if (eqml_ui_set(ui, T(talkPage_questions_label) + i *
+		    eqml_spark_text_step_talkPage_questions,
+		    translate("Talk", list[(t.first + i) % count])) == -1)
+			return -1;
+	for (int i = 0; i < t.step_count; i++)
+		if (eqml_ui_set(ui, T(talkPage_steps_title) + (size_t)i *
+		    eqml_spark_text_step_talkPage_steps,
+		    readable(text, sizeof(text), t.steps[i])) == -1)
+			return -1;
+	if (t.state == CONFIRM) {
+		char server[128];
 
-	panel_round(x, BUTTONS, width, 56, 18, strong ? (on ? CREAM : ORANGE) :
-	    on ? CARD_ON : CARD);
-	panel_text(BOLD, x + (width - panel_text_width(BOLD, label)) / 2,
-	    BUTTONS + 15, width, label, strong ? INK : CREAM);
-}
-
-static void
-centered(int y, const char *text, uint16_t color)
-{
-	panel_text(SMALL, 240 - panel_text_width(SMALL, text) / 2, y, WIDE,
-	    text, color);
-}
-
-static void
-draw_asking(void)
-{
-	int y = 290;
-
-	if (t.microphone != -1) {
-		const int least = 3 * t.noise + 100;
-		int width = t.level * 60 / least;
-
-		width = width < 8 ? 8 : width > 200 ? 200 : width;
-		centered(y - 4, t.lost ?
-		    translate("Talk",
-		    "The photo is lost. Ask about the board:") :
-		    t.photo ?
-		    translate("Talk", "Ask about the photo, or touch:") :
-		    translate("Talk", "I am listening. Or touch a question:"),
-		    MUTED);
-		panel_round(240 - width / 2, y + 22, width, 6, 3, ORANGE);
-	} else {
-		centered(y, settings.microphone ?
-		    translate("Talk", "Touch a question:") :
-		    translate("Talk",
-		    "The microphone is off. Touch a question:"), MUTED);
+		talk_server(server, sizeof(server));
+		if (eqml_ui_set(ui, T(server),
+		    readable(text, sizeof(text), server)) == -1)
+			return -1;
 	}
-	y = 326;
-	for (int i = 0; i < 2; i++, y += 42) {
-		const char *const *list = t.photo ? photo_questions : questions;
-		const int n = (int)((t.first + (unsigned int)i) % (t.photo ?
-		    COUNT(photo_questions) : COUNT(questions)));
-		const int on = zone(LEFT, y - 2, WIDE, 42, PICK, n);
+	if (eqml_ui_set(ui, T(question),
+	    readable(text, sizeof(text), t.question)) == -1 ||
+	    eqml_ui_set(ui, T(answerText),
+	    readable(text, sizeof(text), t.answer)) == -1)
+		return -1;
+	explicit_memset(text, 0, sizeof(text));
+	if (t.fresh && eqml_ui_set_content_y(ui, N(talkPage_answer), 0) == -1)
+		return -1;
+	t.fresh = 0;
+	return 0;
+}
 
-		panel_round(LEFT, y, WIDE, 38, 14, on ? CARD_ON : CARD);
-		centered(y + 9, translate("Talk", list[n]), CREAM);
+/* A question of the page: its number counts from t.first. */
+static void
+pick(unsigned int row, uint64_t now)
+{
+	const unsigned int count = t.photo ? COUNT(photo_questions) :
+	    COUNT(questions);
+	const char *const text = translate("Talk", (t.photo ? photo_questions :
+	    questions)[(t.first + row) % count]);
+
+	/* The second one of two fast touches finds the old page. */
+	if (t.state != ASKING)
+		return;
+	t.first += 2;
+	if (!t.photo) {
+		ask(text, now);
+		return;
 	}
-	if (t.microphone != -1) {
-		button(LEFT, 268, translate("Talk", "Send"), FINISH, 1);
-		button(306, 146, translate("Talk", "Cancel"), LEAVE, 0);
-	} else {
-		button(LEFT, 268, translate("Talk", "Talk"), AGAIN, 1);
-		button(306, 146, translate("Talk", "Close"), LEAVE, 0);
-	}
-}
-
-static void
-draw_confirm(void)
-{
-	char text[160], server[64];
-
-	if (t.picked != NULL)
-		(void)snprintf(text, sizeof(text), "%s",
-		    translate("Talk", "Send the photo?"));
-	else
-		(void)snprintf(text, sizeof(text), t.photo ?
-		    translate("Talk", "Send the photo and %d s of voice?") :
-		    translate("Talk", "Send the recording, %d s?"),
-		    (int)((t.recorded + RATE / 2) / RATE));
-	panel_text(BOLD, 240 - panel_text_width(BOLD, text) / 2, 296, WIDE, text,
-	    CREAM);
-	talk_server(server, sizeof(server));
-	(void)snprintf(text, sizeof(text), translate("Talk", "It goes to %s."),
-	    server);
-	centered(334, text, MUTED);
-	centered(334 + LINE,
-	    translate("Talk", "The model can read the board's sensors."),
-	    MUTED);
-	button(LEFT, 268, translate("Talk", "Send"), SEND, 1);
-	button(306, 146, translate("Talk", "No"), LEAVE, 0);
-}
-
-static void
-draw_working(void)
-{
-	char text[64];
-	int y = 288;
-
-	if (t.question[0] != '\0')
-		y = panel_lines(LEFT, y, WIDE, LINE, 1, EQML_ALIGN_LEFT,
-		    t.question, MUTED) + 4;
-	for (int i = t.step_count > 3 ? t.step_count - 3 : 0; i < t.step_count;
-	    i++, y += LINE) {
-		panel_icon(ICON_CHECK, LEFT - 4, y - 4, MINT);
-		panel_text(SMALL, LEFT + 30, y, WIDE - 30, t.steps[i], CREAM);
-	}
-	panel_text(SMALL, LEFT, y, WIDE, t.question[0] == '\0' ?
-	    translate("Talk", "Reading the words…") : t.photo ?
-	    translate("Talk", "Looking at the photo…") :
-	    translate("Talk", "Thinking…"), ORANGE);
-	network_text(text, sizeof(text));
-	panel_text(SMALL, LEFT + WIDE - panel_text_width(SMALL, text), y, WIDE,
-	    text, MUTED);
-	button(106, 268, translate("Talk", "Cancel"), LEAVE, 0);
-}
-
-static void
-draw_answer(void)
-{
-	const int room = BUTTONS - 8 - ANSWER_TOP;
-
-	if (t.speaking && t.reserve < 100) {
-		const int x = panel_text(SMALL, LEFT, 284, WIDE,
-		    translate("Talk", "Loading speech…"), ORANGE) + 14;
-		const int width = LEFT + WIDE - x;
-
-		panel_round(x, 291, width, 8, 4, CARD_ON);
-		panel_round(x, 291, 8 + (width - 8) * t.reserve / 100, 8, 4,
-		    ORANGE);
-	} else if (t.mute || t.question[0] != '\0')
-		(void)panel_text(SMALL, LEFT, 284, WIDE, t.mute ?
-		    translate("Talk", "There is no voice now, please read:") :
-		    t.question,
-		    MUTED);
-	panel_clip(ANSWER_TOP, BUTTONS - 8);
-	t.height = panel_lines(LEFT, ANSWER_TOP - t.scroll, WIDE, LINE, 0,
-	    EQML_ALIGN_LEFT, t.answer, CREAM) + t.scroll - ANSWER_TOP;
-	if (t.height > room)
-		panel_round(468, ANSWER_TOP + (room - 30) * t.scroll /
-		    (t.height - room), 4, 30, 2, CARD_ON);
-	panel_clip(PANEL_TOP, 480);
-	if (t.speaking)
-		button(LEFT, 268, translate("Talk", "Stop"), QUIET, 1);
-	else
-		button(LEFT, 268, t.failed ? translate("Talk", "Try again") :
-		    translate("Talk", "Ask again"), AGAIN,
-		    1);
-	button(306, 146, translate("Talk", "Close"), LEAVE, 0);
-}
-
-static void
-act(const struct zone *z, uint64_t now)
-{
-	switch (z->action) {
-	case FINISH:
-		end_recording(1, now);
-		break;
-	case SEND:
+	stop_recording();
+	(void)unlink(TALK_VOICE);
+	t.picked = text;
+	if (!settings.ask_outside) {
 		ask(t.picked, now);
-		break;
-	case PICK:
-		t.first += 2;
-		if (!t.photo) {
-			ask(translate("Talk", questions[z->value]), now);
-			break;
-		}
-		stop_recording();
-		(void)unlink(TALK_VOICE);
-		t.picked = translate("Talk", photo_questions[z->value]);
-		if (!settings.ask_outside) {
-			ask(t.picked, now);
-			break;
-		}
-		t.state = CONFIRM;
-		t.mood = MOOD_CALM;
-		t.drawing = 1;
-		break;
-	case AGAIN:
-		stop_child();
-		listen(settings.microphone);
-		break;
-	case QUIET:
-		t.silent_at = now;
-		stop_child();
-		break;
-	case LEAVE:
-		t.leave = 1;
-		break;
-	case NONE:
-		break;
+		return;
 	}
+	t.state = CONFIRM;
+	t.mood = MOOD_CALM;
+	t.changed = 1;
 }
 
 void
 talk_press(uint64_t now)
 {
-	const struct zone z = { .action = t.state == CONFIRM ? SEND :
-	    t.state == ANSWERED || (t.state == ASKING && t.microphone == -1) ?
-	    AGAIN : t.state == ASKING ? FINISH : NONE };
-
-	act(&z, now);
+	if (t.state == CONFIRM) {
+		ask(t.picked, now);
+	} else if (t.state == ASKING && t.microphone != -1) {
+		end_recording(1, now);
+	} else if (t.state != WORKING) {
+		stop_child();
+		listen(settings.microphone);
+	}
 }
 
 int
-talk_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
+talk_signal(struct eqml_ui *ui, const char *name, uint64_t now)
 {
-	const int most = t.height - (BUTTONS - 8 - ANSWER_TOP);
-
-	if (phase == EQML_DOWN) {
-		t.touched = 1;
-		t.moved = 0;
-		t.down_y = t.last_y = y;
-		t.down = (struct zone){ .action = NONE };
-		for (size_t i = 0; i < t.zone_count; i++) {
-			const struct zone *z = &t.zones[i];
-
-			if (x >= z->x && x < z->x + z->width && y >= z->y &&
-			    y < z->y + z->height)
-				t.down = *z;
-		}
+	if (strcmp(name, "pickQuestion") == 0) {
+		pick((unsigned int)eqml_ui_argument(ui, 0), now);
+	} else if (strcmp(name, "talkNext") == 0) {
 		/* The speech can end just before a touch of its button. */
-		if (t.down.action == AGAIN && now < t.silent_at + 700)
-			t.down.action = NONE;
-		t.drawing = 1;
-	} else if (!t.touched) {
-		/* The panel first reports the way to the new touch. */
-	} else if (phase == EQML_MOVE) {
-		if (t.state != ANSWERED || t.down.action != NONE ||
-		    (!t.moved && abs(y - t.down_y) < SLIP))
-			return 0;
-		if (t.moved)
-			t.scroll += t.last_y - y;
-		t.scroll = t.scroll > most ? most : t.scroll;
-		t.scroll = t.scroll < 0 ? 0 : t.scroll;
-		t.moved = 1;
-		t.last_y = y;
-		t.drawing = 1;
+		if (t.state != ANSWERED || now >= t.silent_at + LATE_MS)
+			talk_press(now);
+	} else if (strcmp(name, "stopSpeech") == 0) {
+		t.silent_at = now;
+		stop_child();
+	} else if (strcmp(name, "leaveTalk") == 0) {
+		t.leave = 1;
 	} else {
-		const struct zone *z = &t.down;
-
-		t.touched = 0;
-		t.drawing = 1;
-		if (phase == EQML_UP && !t.moved && x >= z->x - SLIP &&
-		    x < z->x + z->width + SLIP && y >= z->y - SLIP &&
-		    y < z->y + z->height + SLIP)
-			act(z, now);
+		return 0;
 	}
+	return 1;
+}
+
+int
+talk_left(void)
+{
 	return t.leave;
 }
 
@@ -923,7 +782,7 @@ talk_wait(struct pollfd *pfd, uint64_t now)
 {
 	pfd->fd = t.microphone != -1 ? t.microphone : t.output;
 	pfd->events = POLLIN;
-	if (t.drawing)
+	if (t.changed)
 		return 0;
 	if (t.state == WORKING)
 		return t.traffic_at <= now ? 0 : (int)(t.traffic_at - now);
@@ -935,9 +794,6 @@ talk_wait(struct pollfd *pfd, uint64_t now)
 int
 talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 {
-	static void (*const pages[])(void) = { draw_asking, draw_confirm,
-	    draw_working, draw_answer };
-
 	if (pfd->fd != -1 && pfd->revents != 0) {
 		if (pfd->fd == t.microphone)
 			record(now);
@@ -950,12 +806,8 @@ talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		look_at_traffic(now);
 	if (t.speaking && now >= t.look_at)
 		look_at_speech(now);
-	if (!t.drawing)
+	if (!t.changed)
 		return 0;
-	t.drawing = 0;
-	t.zone_count = 0;
-	panel_clip(PANEL_TOP, 480);
-	panel_fill(0, PANEL_TOP, 480, 480 - PANEL_TOP, BG);
-	pages[t.state]();
-	return panel_show(ui) == -1 ? -1 : 1;
+	t.changed = 0;
+	return show(ui) == -1 ? -1 : 1;
 }

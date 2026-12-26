@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "panel.h"
+#include "eqml_input.h"
 
 /* The two connectors of ESP-Mosaico V1.2: H2 at the left and H1 at the right.
  * The contacts, their labels and the rules are from the user guide of
@@ -27,7 +27,8 @@ int slot_port(enum side, size_t index);
 const char *port_name(int);
 /* A short name for the tab. */
 const char *port_tag(int);
-enum icon port_icon(int);
+/* Its icon for the tab. */
+const struct eqml_bitmap *port_tab_icon(int);
 /* Report whether the system works with it: for a module, if it is there. */
 int port_live(int, enum module);
 /* Give the interfaces of a side, or all about one of them, to Slots.qml. Return

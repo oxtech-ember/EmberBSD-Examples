@@ -15,7 +15,6 @@
 #include "camera.h"
 #include "device.h"
 #include "mosaico-spark.h"
-#include "panel.h"
 #include "say.h"
 #include "settings.h"
 #include "slots.h"
@@ -29,6 +28,7 @@
 #define NEVER UINT64_MAX
 
 #define SLOTS_MS 3000
+#define TALK_TOP 280	/* of the conversation */
 
 enum page { HOME, LOOK, SETTINGS, ASK };
 enum eyes { OPEN, HALF, SHUT, HAPPY };
@@ -38,7 +38,7 @@ enum event { TALK, TAP_LEFT, TAP_RIGHT, FREE_LEFT, FREE_RIGHT, CLOSE, SHOT, RETA
 /* In the order of enum event. */
 static const char *const signals[] = { "talk", "tapLeft", "tapRight",
 	"freeLeft", "freeRight", "closePage", "shot", "retake", "use", "poke", "settings" };
-static const size_t pages[] = { N(homePage), N(lookPage), 0, N(panelPage) };
+static const size_t pages[] = { N(homePage), N(lookPage), 0, N(talkPage) };
 static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
@@ -141,7 +141,7 @@ go(enum page page)
 	}
 	/* The settings have their own pages. */
 	if (page != SETTINGS) {
-		const int32_t to = page == ASK ? PANEL_TOP : 0;
+		const int32_t to = page == ASK ? TALK_TOP : 0;
 
 		move(pages[page], EQML_AXIS_Y, to + 24, 0, EQML_LINEAR);
 		move(pages[page], EQML_AXIS_Y, to, 320, EQML_OUT_CUBIC);
@@ -200,12 +200,7 @@ ask(int photo)
 	/* The recording and the page need the memory of the camera. */
 	if (photo)
 		camera_finish();
-	if (talk_open(photo, settings.microphone) == -1) {
-		talk_drop_photo();
-		if (photo)
-			camera_show(1);
-		return;
-	}
+	talk_open(photo, settings.microphone);
 	go(ASK);
 	spark.mood = MOOD_CALM;
 }
@@ -385,7 +380,8 @@ on_signal(void *cookie, const char *name)
 	size_t i;
 
 	(void)cookie;
-	if (settings_signal(spark.ui, name, spark.now))
+	if (settings_signal(spark.ui, name, spark.now) ||
+	    talk_signal(spark.ui, name, spark.now))
 		return;
 	/* The runner calls program_work() directly after the input. */
 	for (i = 0; i < COUNT(signals); i++)
@@ -460,6 +456,8 @@ status_shows(void)
 int
 program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 {
+	(void)x;
+	(void)y;
 	spark.now = spark.touched_at = now;
 	if (spark.asleep) {
 		spark.asleep = 0;
@@ -472,15 +470,8 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 			spark.waking = 0;
 		return 1;
 	}
-	if (spark.page == ASK) {
-		if (talk_pointer(phase, x, y, now)) {
-			settle();
-			talk_close(spark.ui);
-		}
-		return 1;
-	}
-	/* The log must not show the keys of a password. */
-	return spark.page == SETTINGS ? 2 : 0;
+	/* The log must not show the keys of a password, nor a conversation. */
+	return spark.page == SETTINGS || spark.page == ASK ? 2 : 0;
 }
 
 int
@@ -588,7 +579,13 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		if (drawn == -1)
 			return -1;
 		changed |= drawn;
-		show_mood();
+		if (talk_left()) {
+			settle();
+			talk_close(ui);
+			changed = 1;
+		} else {
+			show_mood();
+		}
 	} else {
 		(void)wifi_work(now);
 		if (now >= spark.wifi_at) {

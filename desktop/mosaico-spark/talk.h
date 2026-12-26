@@ -25,14 +25,16 @@ void talk_server(char *, size_t);
 const char *talk_new_photo(void);
 void talk_drop_photo(void);
 /* Begin a question, with the picture if photo is not zero. */
-int talk_open(int photo, int microphone);
+void talk_open(int photo, int microphone);
 void talk_close(struct eqml_ui *);
+/* A signal of the scene. Return 1 if it is for the conversation. */
+int talk_signal(struct eqml_ui *, const char *name, uint64_t now);
 /* Return 1 when the user leaves the page. */
-int talk_pointer(enum eqml_phase, int x, int y, uint64_t now);
+int talk_left(void);
 /* The orange button: send the question or ask the next one. */
 void talk_press(uint64_t now);
 int talk_wait(struct pollfd *, uint64_t now);
-/* Return 1 for a new picture and -1 after an error. */
+/* Return 1 after a change and -1 after an error. */
 int talk_work(struct eqml_ui *, const struct pollfd *, uint64_t now);
 enum mood talk_mood(void);
 /* Before the program ends: stop the child and remove the recording. */

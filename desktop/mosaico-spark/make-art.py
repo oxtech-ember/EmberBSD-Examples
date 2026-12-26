@@ -268,7 +268,7 @@ def eyes():
 
 
 def tab(name, side, empty=False):
-    """The place of a slot at the edge of the screen. status.c draws what is in it."""
+    """The place of a slot at the edge of the screen. Spark.qml puts the icon and the name in it."""
     # Wider than its visible part, so that it can move without a gap.
     w, h = 72, 112
     canvas = Canvas(w, h)
@@ -300,16 +300,9 @@ eyes()
 small("wifi", "wifi", 26, CREAM)
 small("wifi-off", "wifi", 26, MUTED, extra=True)
 small("gear", "gear", 28, CREAM)
-save("strip", Image.new("RGB", (480, 40), rgb(BG)))
 for side in "left", "right":
     tab(f"{side}-empty", side, True)
     tab(f"{side}-tab", side)
-
-# status.c draws here.
-save("status-clock", Image.new("RGB", (60, 26), rgb(BG)))
-save("status-power", Image.new("RGB", (90, 26), rgb(BG)))
-save("status-traffic", Image.new("RGB", (130, 24), rgb(BG)))
-save("slot-picture", Image.new("RGB", (56, 64), rgb(PANEL)))
 
 save("close", button(58, 58, "close", PANEL, CREAM, label=False))
 save("talk", button(268, 70, "mic"))
@@ -332,10 +325,10 @@ def clear(name, width, height, paint):
 
 # The images of the settings. The components use their names directly.
 for kind, *colors in (("back", CREAM), ("next", MUTED), ("wifi", ORANGE, MINT, CREAM, MUTED), ("lock", MUTED),
-                      ("eye", ORANGE, MUTED), ("eye-off", MUTED), ("camera", ORANGE), ("sun", ORANGE),
-                      ("speaker", ORANGE), ("battery", ORANGE), ("mind", ORANGE), ("erase", CREAM),
-                      ("shift", CREAM, INK), ("check", MINT), ("chip", ORANGE), ("plug", ORANGE), ("warning", ORANGE),
-                      ("button", ORANGE), ("globe", ORANGE)):
+                      ("eye", ORANGE, MUTED), ("eye-off", MUTED), ("camera", ORANGE, CREAM), ("sun", ORANGE),
+                      ("speaker", ORANGE, CREAM), ("battery", ORANGE, CREAM), ("mind", ORANGE, CREAM), ("erase", CREAM),
+                      ("shift", CREAM, INK), ("check", MINT), ("chip", ORANGE, CREAM), ("plug", ORANGE, CREAM), ("warning", ORANGE),
+                      ("button", ORANGE, CREAM), ("globe", ORANGE)):
     for color in colors:
         word = {ORANGE: "orange", CREAM: "cream", MUTED: "muted", MINT: "mint", INK: "ink"}[color]
         clear(f"icon-{kind}-{word}", 28, 28, lambda c: icon(c, kind, 0, 0, 28, color))
@@ -353,19 +346,23 @@ def arrow(c, right):
 for side in "left", "right":
     clear(f"arrow-{side}", 27, 17, lambda c: arrow(c, side == "right"))
 
-# The masks of the icons for the pictures that the program draws.
-KIT = HERE / "kit"
-KIT.mkdir(exist_ok=True)
-ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "sun", "speaker", "battery", "mind",
-         "erase", "shift", "check", "chip", "plug", "warning", "button", "globe")
-sheet = Image.new("L", (28 * len(ICONS), 28), 0)
-for index, kind in enumerate(ICONS):
-    canvas = Canvas(28, 28, "#000000")
-    icon(canvas.c, kind, 0, 0, 28, "#ffffff")
-    sheet.paste(canvas.image().convert("L"), (28 * index, 0))
-sheet.convert("RGB").save(KIT / "icons.png")
-header = "/* Written by make-art.py. */\nenum icon { " + ", ".join("ICON_" + k.upper().replace("-", "_") for k in ICONS) + " };\n"
-(HERE / "kit-data.h").write_text(header)
+
+def polygon(c, color, *points):
+    c.set_source_rgb(*[v / 255 for v in rgb(color)])
+    for point in points:
+        c.line_to(*point)
+    c.close_path()
+    c.fill()
+
+
+def bolt(c):
+    polygon(c, BG, (8, 0), (0, 11), (5, 11), (3, 18), (12, 7), (7, 7))
+    polygon(c, CREAM, (8, 1), (2, 10), (6, 10), (4, 17), (10, 8), (6, 8))
+
+
+clear("bolt", 12, 18, bolt)
+clear("arrow-up-orange", 10, 13, lambda c: polygon(c, ORANGE, (5, 0), (10, 6), (7, 6), (7, 13), (3, 13), (3, 6), (0, 6)))
+clear("arrow-down-mint", 10, 13, lambda c: polygon(c, MINT, (5, 13), (10, 7), (7, 7), (7, 0), (3, 0), (3, 7), (0, 7)))
 
 
 def fill(match):

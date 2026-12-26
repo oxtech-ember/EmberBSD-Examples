@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "colors.h"
 #include "device.h"
 #include "mosaico-spark.h"
 #include "mosaico-spark-ts.h"

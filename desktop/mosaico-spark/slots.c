@@ -12,14 +12,13 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "colors.h"
 #include "mosaico-spark.h"
-#include "translate.h"
 #include "slots.h"
+#include "translate.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define PINS 20
-#define SKY RGB(0x8c, 0xc4, 0xff)
-#define SAND RGB(0xff, 0xd2, 0x7a)
 #define BOTH (1U << SIDE_LEFT | 1U << SIDE_RIGHT)
 
 /* The memory of a module: the first section of the description, version 1, in
@@ -105,6 +104,9 @@ struct wire {
 	const char *end;	/* at the other device */
 };
 enum drawing { WIRES, CAMERA_PLAN, MODULE_PLAN };
+/* In the order of listIcons and tabIcons in Spark.qml. */
+enum icon { ICON_CAMERA, ICON_CHIP, ICON_PLUG, ICON_BUTTON, ICON_MIND,
+	ICON_SPEAKER, ICON_BATTERY, ICON_COUNT };
 
 static const struct port {
 	const char *name, *tag, *use, *state;
@@ -256,12 +258,6 @@ port_tag(int port)
 	return translate("Slots", find_port(port)->tag);
 }
 
-enum icon
-port_icon(int port)
-{
-	return find_port(port)->icon;
-}
-
 int
 port_live(int port, enum module module)
 {
@@ -274,15 +270,20 @@ port_live(int port, enum module module)
 #define P(name) eqml_spark_property_##name
 #define T(name) eqml_spark_text_##name
 
-static const struct eqml_bitmap *
-picture(enum icon icon)
-{
-	const size_t node = icon == ICON_CAMERA ? N(portCamera) :
-	    icon == ICON_PLUG ? N(portPlug) : icon == ICON_BUTTON ? N(portButton) :
-	    icon == ICON_MIND ? N(portMind) : icon == ICON_SPEAKER ?
-	    N(portSpeaker) : icon == ICON_BATTERY ? N(portBattery) : N(portChip);
+_Static_assert((int)eqml_spark_count_listIcons == (int)ICON_COUNT &&
+    (int)eqml_spark_count_tabIcons == (int)ICON_COUNT, "Spark.qml has other icons");
 
-	return eqml_spark.program->nodes[node].bitmap;
+static const struct eqml_bitmap *
+picture(size_t first, size_t step, int port)
+{
+	return eqml_spark.program->nodes[first + step *
+	    (size_t)find_port(port)->icon].bitmap;
+}
+
+const struct eqml_bitmap *
+port_tab_icon(int port)
+{
+	return picture(N(tabIcons_item), eqml_spark_step_tabIcons, port);
 }
 
 int
@@ -296,7 +297,8 @@ slot_show_list(struct eqml_ui *ui, enum side side)
 		    eqml_spark_text_step_slotPages_ports;
 
 		if (eqml_ui_set_bitmap(ui, N(slotPages_ports_item_picture) + at,
-		    picture(port_icon(port))) == -1 ||
+		    picture(N(listIcons_item), eqml_spark_step_listIcons,
+		    port)) == -1 ||
 		    eqml_ui_set(ui, T(slotPages_ports_item_name) + text,
 		    port_name(port)) == -1 ||
 		    eqml_ui_set(ui, T(slotPages_ports_item_note) + text,

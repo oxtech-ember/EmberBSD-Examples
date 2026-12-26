@@ -91,12 +91,12 @@ of other networks, thus two saves of one network give two blocks. WPA2 and WPA3
 with a password and open networks work. Enterprise networks do not.
 
 **The pages are QML.** `Settings.qml` has the pages, `Slots.qml` those of the
-connectors, and the small files such as `MenuRow.qml` the parts that repeat. All of
-them also run in Qt 6. The values are properties of `Spark.qml`: `settings.c` gives
-them with `eqml_ui_set_int()` and `eqml_ui_set()`, and does what the signals of
+connectors, `Talk.qml` the conversation, `Status.qml` the line above the ring, and the
+small files such as `MenuRow.qml` the parts that repeat. All of
+them also run in Qt 6. The values are properties of `Spark.qml`: `settings.c`, `talk.c` and `status.c` give
+them with `eqml_ui_set_int()` and `eqml_ui_set()`, and do what the signals of
 the pages ask for. `slots.c` colors the contacts in `WirePlan.qml` and leads the
-wires. Only the lower part of a conversation is a picture that the program draws
-(`panel.c`).
+wires.
 
 The host test runs `wifi.c` with a model of `wpa_supplicant`:
 

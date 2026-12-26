@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2026 EmberBSD contributors.
-// Spark, a companion for the board. spark.c moves between the pages, and settings.c gives the values of the properties. make-art.py writes this file from Spark.qml.in.
+// Spark, a companion for the board. spark.c moves between the pages. settings.c, talk.c and status.c give the values of the properties. make-art.py writes this file from Spark.qml.in.
 import QtQuick
 
 Rectangle {
@@ -84,6 +84,36 @@ Rectangle {
     property string portState
     property bool portWorks: false
     property bool portUsed: false
+    // What the slots have on the main page. The tag is empty for a free slot.
+    property string leftTag
+    property string rightTag
+    property bool leftLive: false
+    property bool rightLive: false
+    // Above the ring. The rates are in KB per second.
+    property string time
+    property int upload: 0
+    property int download: 0
+    // The conversation.
+    property int talkState: 0
+    readonly property int talkAsks: 0
+    readonly property int talkConfirms: 1
+    readonly property int talkWorks: 2
+    readonly property int talkAnswers: 3
+    property bool listening: false
+    property int loudness: 8
+    property bool photo: false
+    property bool photoLost: false
+    property bool written: false
+    property int seconds: 0
+    property string question
+    property int stepCount: 0
+    property int network: 0
+    property int networkAmount: 0
+    property string answerText
+    property bool failed: false
+    property bool mute: false
+    property bool speaking: false
+    property int reserve: 0
 
     signal talk()
     signal tapLeft()
@@ -114,15 +144,18 @@ Rectangle {
     signal restart()
     signal showPort(int row)
     signal attach()
+    // From the conversation.
+    signal pickQuestion(int row)
+    signal talkNext()
+    signal stopSpeech()
+    signal leaveTalk()
 
     // The ring is Spark: it listens, looks and works, always at one place.
     Item { id: stage; x: 0; y: 0; width: 480; height: 480
-        Image { id: statusClock; x: 28; y: 24; @status-clock@ }
+        Status { }
         Image { id: wifiOff; x: 388; y: 24; @wifi-off@ }
         Image { id: wifiOn; x: 388; y: 24; @wifi@; visible: false }
         Image { x: 430; y: 23; @gear@ }
-        Image { id: statusPower; x: 290; y: 24; @status-power@ }
-        Image { id: statusTraffic; x: 340; y: 54; @status-traffic@ }
         Item { x: 372; y: 0; width: 108; height: 74
             MouseArea { anchors.fill: parent; onClicked: app.settings() }
         }
@@ -204,18 +237,20 @@ Rectangle {
     // The two connectors of the case, at their real sides.
     Item { id: slots; x: 0; y: 0; width: 480; height: 480
         Item { id: leftSlot; x: -12; y: 96; width: 72; height: 112
-            Image { id: leftEmpty; x: 0; y: 0; @left-empty@; opacity: leftArea.containsPress ? 0.6 : 1.0 }
-            Item { id: leftUsed; x: 0; y: 0; width: 72; height: 112; visible: false; opacity: leftArea.containsPress ? 0.6 : 1.0
+            Image { x: 0; y: 0; @left-empty@; visible: app.leftTag == ""; opacity: leftArea.containsPress ? 0.6 : 1.0 }
+            Item { x: 0; y: 0; width: 72; height: 112; visible: app.leftTag != ""; opacity: leftArea.containsPress ? 0.6 : 1.0
                 Image { x: 0; y: 0; @left-tab@ }
-                Image { id: leftPicture; x: 14; y: 24; @slot-picture@ }
+                Image { id: leftPicture; x: 28; y: 26; source: "art/icon-chip-cream.png" }
+                SmallText { x: 14; y: 63; width: 56; horizontalAlignment: Text.AlignHCenter; color: app.leftLive ? app.mint : app.muted; text: app.leftTag }
             }
             MouseArea { id: leftArea; anchors.fill: parent; onClicked: app.tapLeft(); onPressAndHold: app.freeLeft() }
         }
         Item { id: rightSlot; x: 420; y: 96; width: 72; height: 112
-            Image { id: rightEmpty; x: 0; y: 0; @right-empty@; opacity: rightArea.containsPress ? 0.6 : 1.0 }
-            Item { id: rightUsed; x: 0; y: 0; width: 72; height: 112; visible: false; opacity: rightArea.containsPress ? 0.6 : 1.0
+            Image { x: 0; y: 0; @right-empty@; visible: app.rightTag == ""; opacity: rightArea.containsPress ? 0.6 : 1.0 }
+            Item { x: 0; y: 0; width: 72; height: 112; visible: app.rightTag != ""; opacity: rightArea.containsPress ? 0.6 : 1.0
                 Image { x: 0; y: 0; @right-tab@ }
-                Image { id: rightPicture; x: 2; y: 24; @slot-picture@ }
+                Image { id: rightPicture; x: 16; y: 26; source: "art/icon-chip-cream.png" }
+                SmallText { x: 2; y: 63; width: 56; horizontalAlignment: Text.AlignHCenter; color: app.rightLive ? app.mint : app.muted; text: app.rightTag }
             }
             MouseArea { id: rightArea; anchors.fill: parent; onClicked: app.tapRight(); onPressAndHold: app.freeRight() }
         }
@@ -293,29 +328,19 @@ Rectangle {
     Settings { id: pages; visible: app.page != 0 && app.page < app.pageSlot }
     Slots { id: slotPages; visible: app.page >= app.pageSlot }
 
-    // The lower part of a conversation: panel.c puts its own pixels there.
-    Item { id: panelPage; x: 0; y: 280; width: 480; height: 200; visible: false
-        Image { id: strip0; x: 0; y: 0; @strip@ }
-        Image { id: strip1; x: 0; y: 40; @strip@ }
-        Image { id: strip2; x: 0; y: 80; @strip@ }
-        Image { id: strip3; x: 0; y: 120; @strip@ }
-        Image { id: strip4; x: 0; y: 160; @strip@ }
-    }
+    Talk { id: talkPage; y: 280; visible: false }
 
-    // Nobody sees this. The program takes the fonts and the images from here.
+    // Nobody sees this. The program takes images from here.
     Item { id: kit; visible: false
-        SmallText { id: small; text: "" }
-        BoldText { id: bold; text: "" }
-        Image { id: icons; source: "kit/icons.png" }
         Image { id: signalStrong; source: "art/icon-wifi-mint.png" }
         Image { id: signalGood; source: "art/icon-wifi-cream.png" }
         Image { id: signalWeak; source: "art/icon-wifi-muted.png" }
-        Image { id: portCamera; source: "art/icon-camera-orange.png" }
-        Image { id: portChip; source: "art/icon-chip-orange.png" }
-        Image { id: portPlug; source: "art/icon-plug-orange.png" }
-        Image { id: portButton; source: "art/icon-button-orange.png" }
-        Image { id: portMind; source: "art/icon-mind-orange.png" }
-        Image { id: portSpeaker; source: "art/icon-speaker-orange.png" }
-        Image { id: portBattery; source: "art/icon-battery-orange.png" }
+        // In the order of enum icon in slots.c, for the list and for the tabs.
+        Repeater { id: listIcons; model: ["art/icon-camera-orange.png", "art/icon-chip-orange.png", "art/icon-plug-orange.png", "art/icon-button-orange.png", "art/icon-mind-orange.png", "art/icon-speaker-orange.png", "art/icon-battery-orange.png"]
+            Image { source: modelData }
+        }
+        Repeater { id: tabIcons; model: ["art/icon-camera-cream.png", "art/icon-chip-cream.png", "art/icon-plug-cream.png", "art/icon-button-cream.png", "art/icon-mind-cream.png", "art/icon-speaker-cream.png", "art/icon-battery-cream.png"]
+            Image { source: modelData }
+        }
     }
 }

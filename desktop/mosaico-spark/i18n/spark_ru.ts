@@ -998,18 +998,6 @@ The settings turn it on.</source>
         <translation>Мысль оборвалась. Спроси ещё раз.</translation>
     </message>
     <message>
-        <source>Waiting · %d s</source>
-        <translation>Жду ответа · %d с</translation>
-    </message>
-    <message>
-        <source>Sending · %d KB</source>
-        <translation>Отправляю · %d КБ</translation>
-    </message>
-    <message>
-        <source>Receiving · %d KB</source>
-        <translation>Получаю · %d КБ</translation>
-    </message>
-    <message>
         <source>The photo is lost. Ask about the board:</source>
         <translation>Снимок не сохранился. Спроси о плате:</translation>
     </message>
@@ -1030,6 +1018,30 @@ The settings turn it on.</source>
         <translation>Микрофон выключен. Спроси касанием:</translation>
     </message>
     <message>
+        <source>Send the photo and %1 s of voice?</source>
+        <translation>Отправить снимок и запись, %1 с?</translation>
+    </message>
+    <message>
+        <source>Send the recording, %1 s?</source>
+        <translation>Отправить запись, %1 с?</translation>
+    </message>
+    <message>
+        <source>It goes to %1.</source>
+        <translation>Получит %1.</translation>
+    </message>
+    <message>
+        <source>Waiting · %1 s</source>
+        <translation>Жду ответа · %1 с</translation>
+    </message>
+    <message>
+        <source>Sending · %1 KB</source>
+        <translation>Отправляю · %1 КБ</translation>
+    </message>
+    <message>
+        <source>Receiving · %1 KB</source>
+        <translation>Получаю · %1 КБ</translation>
+    </message>
+    <message>
         <source>Send</source>
         <translation>Отправить</translation>
     </message>
@@ -1048,18 +1060,6 @@ The settings turn it on.</source>
     <message>
         <source>Send the photo?</source>
         <translation>Отправить снимок?</translation>
-    </message>
-    <message>
-        <source>Send the photo and %d s of voice?</source>
-        <translation>Отправить снимок и запись, %d с?</translation>
-    </message>
-    <message>
-        <source>Send the recording, %d s?</source>
-        <translation>Отправить запись, %d с?</translation>
-    </message>
-    <message>
-        <source>It goes to %s.</source>
-        <translation>Получит %s.</translation>
     </message>
     <message>
         <source>The model can read the board&apos;s sensors.</source>
