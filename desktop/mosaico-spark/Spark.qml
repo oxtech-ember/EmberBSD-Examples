@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2026 EmberBSD contributors.
-// The words are in Words.qml: spark.c puts those of the language in place of the blanks.
 // Spark, a companion for the board. spark.c moves between the pages. make-art.py writes this file from Spark.qml.in.
 import QtQuick
 
 Rectangle {
     id: app
     width: 480; height: 480; color: "#141b1d"
+    FontLoader { id: inter; source: "fonts/Inter.ttf" }
+    FontLoader { id: serif; source: "fonts/SourceSerif4.ttf" }
     signal talk()
     signal tapLeft()
     signal tapRight()
@@ -127,34 +128,64 @@ Rectangle {
 
     Item { id: homePage; x: 0; y: 0; width: 480; height: 480
         Item { id: speech; x: 0; y: 0; width: 480; height: 480
-            Image { id: sayHello; x: 94; y: 296; source: "art/blank-hello.png" }
-            Image { id: sayFree; visible: false; x: 85; y: 276; source: "art/blank-free.png" }
-            Image { id: sayDeaf; visible: false; x: 63; y: 276; source: "art/blank-deaf.png" }
+            Text {
+                id: sayHello; y: 285; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"
+                text: qsTr("What shall we explore?")
+                font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
+            }
+            Text {
+                id: sayFree; y: 265; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"; visible: false
+                text: qsTr("The slot is free.\nPower off, then unplug."); horizontalAlignment: Text.AlignHCenter; lineHeight: 0.86
+                font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
+            }
+            Text {
+                id: sayDeaf; y: 265; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"; visible: false
+                text: qsTr("You turned this off.\nThe settings turn it on."); horizontalAlignment: Text.AlignHCenter; lineHeight: 0.86
+                font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
+            }
         }
         Item { x: 106; y: 390; width: 268; height: 70
-            Image { id: doTalk; source: "art/blank-talk.png"; opacity: talkArea.containsPress ? 0.6 : 1.0 }
+            Item { x: 0; y: 0; width: 268; height: 70; opacity: talkArea.containsPress ? 0.6 : 1.0
+                Image { x: 0; y: 0; source: "art/talk.png" }
+                Text { anchors.centerIn: parent; color: "#1d1512"; text: qsTr("Talk"); font { family: inter.name; pixelSize: 22; weight: 620; variableAxes: { "opsz": 22 } } }
+            }
             MouseArea { id: talkArea; anchors.fill: parent; onClicked: app.talk() }
         }
     }
 
     Item { id: lookPage; x: 0; y: 0; width: 480; height: 480; visible: false
-        Image { id: aim; x: 28; y: 26; source: "art/blank-aim.png" }
-        Image { id: cameraWait; x: 154; y: 188; source: "art/blank-wait.png" }
-        Image { id: cameraNone; visible: false; x: 150; y: 188; source: "art/blank-none.png" }
+        Text { x: 28; y: 21; color: "#f8f3e8"; text: qsTr("Show me"); font { family: inter.name; pixelSize: 22; weight: 620; variableAxes: { "opsz": 22 } } }
+        Text {
+            id: cameraWait; y: 179; anchors.horizontalCenter: parent.horizontalCenter; color: "#9aa8a6"; text: qsTr("Opening my eye")
+            font { family: serif.name; pixelSize: 24; weight: 420; variableAxes: { "opsz": 24 } }
+        }
+        Text {
+            id: cameraNone; y: 179; anchors.horizontalCenter: parent.horizontalCenter; color: "#9aa8a6"; visible: false; text: qsTr("I see no camera")
+            font { family: serif.name; pixelSize: 24; weight: 420; variableAxes: { "opsz": 24 } }
+        }
         Image { id: cameraPicture; visible: false; x: 96; y: 70; source: "art/camera-slot.png" }
         Item { id: aimButtons; x: 0; y: 0; width: 480; height: 480
             Item { x: 106; y: 386; width: 268; height: 66
-                Image { id: doShot; source: "art/blank-shot.png"; opacity: shotArea.containsPress ? 0.6 : 1.0 }
+                Item { x: 0; y: 0; width: 268; height: 66; opacity: shotArea.containsPress ? 0.6 : 1.0
+                    Image { x: 0; y: 0; source: "art/shot.png" }
+                    Text { anchors.centerIn: parent; color: "#1d1512"; text: qsTr("Take a photo"); font { family: inter.name; pixelSize: 22; weight: 620; variableAxes: { "opsz": 22 } } }
+                }
                 MouseArea { id: shotArea; anchors.fill: parent; onClicked: app.shot() }
             }
         }
         Item { id: useButtons; x: 0; y: 0; width: 480; height: 480; visible: false
             Item { x: 28; y: 386; width: 126; height: 66
-                Image { id: doRetake; source: "art/blank-retake.png"; opacity: retakeArea.containsPress ? 0.6 : 1.0 }
+                Item { x: 0; y: 0; width: 126; height: 66; opacity: retakeArea.containsPress ? 0.6 : 1.0
+                    Image { x: 0; y: 0; source: "art/retake.png" }
+                    Text { anchors.centerIn: parent; color: "#f8f3e8"; text: qsTr("Again"); font { family: inter.name; pixelSize: 19; weight: 620; variableAxes: { "opsz": 19 } } }
+                }
                 MouseArea { id: retakeArea; anchors.fill: parent; onClicked: app.retake() }
             }
             Item { x: 172; y: 386; width: 268; height: 66
-                Image { id: doUse; source: "art/blank-use.png"; opacity: useArea.containsPress ? 0.6 : 1.0 }
+                Item { x: 0; y: 0; width: 268; height: 66; opacity: useArea.containsPress ? 0.6 : 1.0
+                    Image { x: 0; y: 0; source: "art/use.png" }
+                    Text { anchors.centerIn: parent; color: "#1d1512"; text: qsTr("Use this one"); font { family: inter.name; pixelSize: 22; weight: 620; variableAxes: { "opsz": 22 } } }
+                }
                 MouseArea { id: useArea; anchors.fill: parent; onClicked: app.use() }
             }
         }

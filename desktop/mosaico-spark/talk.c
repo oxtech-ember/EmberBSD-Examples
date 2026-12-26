@@ -662,42 +662,6 @@ look_at_speech(uint64_t now)
 	}
 }
 
-/* Draw text in lines of whole words. Return the y after the last one. */
-static int
-paragraph(int y, const char *text, uint16_t color, int lines)
-{
-	while (*text != '\0' && lines-- > 0) {
-		char line[256];
-		size_t length = 0, fits = 0;
-
-		for (;;) {
-			const size_t word = strcspn(text + length, " ");
-
-			if (length + word >= sizeof(line))
-				break;
-			memcpy(line, text, length + word);
-			line[length + word] = '\0';
-			if (panel_text_width(SMALL, line) > WIDE)
-				break;
-			fits = length += word;
-			if (text[length] == '\0')
-				break;
-			length++;
-		}
-		/* A word that is longer than a line gets dots. */
-		if (fits == 0)
-			fits = strcspn(text, " ");
-		(void)snprintf(line, sizeof(line), "%.*s", (int)fits, text);
-		panel_text(SMALL, LEFT, y, WIDE, lines == 0 &&
-		    text[fits] != '\0' ? "…" : line, color);
-		y += LINE;
-		text += fits;
-		while (*text == ' ')
-			text++;
-	}
-	return y;
-}
-
 static int
 zone(int x, int y, int width, int height, enum action action, int value)
 {
@@ -803,7 +767,8 @@ draw_working(void)
 	int y = 288;
 
 	if (t.question[0] != '\0')
-		y = paragraph(y, t.question, MUTED, 1) + 4;
+		y = panel_lines(LEFT, y, WIDE, LINE, 1, EQML_ALIGN_LEFT,
+		    t.question, MUTED) + 4;
 	for (int i = t.step_count > 3 ? t.step_count - 3 : 0; i < t.step_count;
 	    i++, y += LINE) {
 		panel_icon(ICON_CHECK, LEFT - 4, y - 4, MINT);
@@ -838,8 +803,8 @@ draw_answer(void)
 		    t.question,
 		    MUTED);
 	panel_clip(ANSWER_TOP, BUTTONS - 8);
-	t.height = paragraph(ANSWER_TOP - t.scroll, t.answer, CREAM, 100) +
-	    t.scroll - ANSWER_TOP;
+	t.height = panel_lines(LEFT, ANSWER_TOP - t.scroll, WIDE, LINE, 0,
+	    EQML_ALIGN_LEFT, t.answer, CREAM) + t.scroll - ANSWER_TOP;
 	if (t.height > room)
 		panel_round(468, ANSWER_TOP + (room - 30) * t.scroll /
 		    (t.height - room), 4, 30, 2, CARD_ON);

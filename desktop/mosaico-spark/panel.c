@@ -14,10 +14,11 @@
 #define STRIP 40
 #define STRIPS (SIZE / STRIP)
 #define ICON 28
-#define MASK_WIDTH 640	/* the widest sheet of letters or icons */
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define SHEET 640	/* the widest sheet of icons */
 
 static uint16_t *pixels;
-static uint8_t *masks[8];	/* the letters and icons, 0 to 63 */
+static uint8_t *icons;	/* 0 to 63 */
 static struct eqml_bitmap strips[STRIPS];
 static unsigned int dirty;	/* a bit for each strip */
 static int clip_top, clip_bottom = SIZE;
@@ -30,53 +31,27 @@ static const size_t nodes[STRIPS] = {
 	eqml_spark_node_strip11
 };
 
-static const struct {
-	size_t node;
-	const struct glyph *glyphs;
-	size_t count;
-	int height;
-} fonts[] = {
-	{ eqml_kit_node_fontSmall, font_small,
-	    sizeof(font_small) / sizeof(font_small[0]), FONT_SMALL_HEIGHT },
-	{ eqml_kit_node_fontBold, font_bold,
-	    sizeof(font_bold) / sizeof(font_bold[0]), FONT_BOLD_HEIGHT },
-	{ eqml_kit_node_fontTitle, font_title,
-	    sizeof(font_title) / sizeof(font_title[0]), FONT_TITLE_HEIGHT }
-};
+/* In the order of enum font. */
+static const size_t fonts[] = { eqml_kit_node_small, eqml_kit_node_bold,
+	eqml_kit_node_title };
 
-/* The compiler packs the images. A letter needs a part of many rows, so read
- * all of them one time. */
+/* The compiler packs the images, so read all icons one time. */
 static int
-open_masks(void)
+open_icons(void)
 {
-	const struct eqml_program *kit = eqml_kit.program;
-	uint16_t line[MASK_WIDTH];
+	const struct eqml_bitmap *b =
+	    eqml_kit.program->nodes[eqml_kit_node_icons].bitmap;
+	uint16_t line[SHEET];
 
-	for (size_t i = 0; i < kit->node_count && i < 8; i++) {
-		const struct eqml_bitmap *b = kit->nodes[i].bitmap;
-
-		if (kit->nodes[i].kind != EQML_NODE_IMAGE || b->width > MASK_WIDTH)
-			continue;
-		masks[i] = malloc((size_t)b->width * b->height);
-		if (masks[i] == NULL)
-			return -1;
-		for (uint16_t y = 0; y < b->height; y++) {
-			eqml_bitmap_read(b, y, 0, b->width, line);
-			for (size_t x = 0; x < b->width; x++)
-				masks[i][(size_t)y * b->width + x] =
-				    line[x] >> 5 & 63;
-		}
+	icons = malloc((size_t)b->width * b->height);
+	if (icons == NULL)
+		return -1;
+	for (uint16_t y = 0; y < b->height; y++) {
+		eqml_bitmap_read(b, y, 0, b->width, line);
+		for (size_t x = 0; x < b->width; x++)
+			icons[(size_t)y * b->width + x] = line[x] >> 5 & 63;
 	}
 	return 0;
-}
-
-static void
-close_masks(void)
-{
-	for (size_t i = 0; i < 8; i++) {
-		free(masks[i]);
-		masks[i] = NULL;
-	}
 }
 
 int
@@ -86,15 +61,14 @@ panel_open(void)
 
 	if (pixels != NULL)
 		return 0;
-	if (open_masks() == -1) {
-		close_masks();
+	if (open_icons() == -1)
 		return -1;
-	}
 	pixels = mmap(NULL, SIZE * SIZE * sizeof(*pixels),
 	    PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	if (pixels == MAP_FAILED) {
 		pixels = NULL;
-		close_masks();
+		free(icons);
+		icons = NULL;
 		return -1;
 	}
 	for (i = 0; i < STRIPS; i++)
@@ -116,7 +90,8 @@ panel_close(struct eqml_ui *ui)
 		(void)eqml_ui_set_bitmap(ui, nodes[i], NULL);
 	(void)munmap(pixels, SIZE * SIZE * sizeof(*pixels));
 	pixels = NULL;
-	close_masks();
+	free(icons);
+	icons = NULL;
 	dirty = 0;
 }
 
@@ -223,136 +198,149 @@ panel_round(int x, int y, int width, int height, int radius, uint16_t color)
 	}
 }
 
-/* Paint a color through a part of a mask. */
-static void
-stamp(size_t node, int from_x, int from_y, int width, int height, int x, int y,
-    uint16_t color)
-{
-	const struct eqml_bitmap *mask = eqml_kit.program->nodes[node].bitmap;
-	int skip;
-
-	if (x < 0 || x + width > SIZE || !rows(&y, &height, &skip))
-		return;
-	from_y += skip;
-	for (; height > 0; height--, y++, from_y++) {
-		const uint8_t *in = masks[node] + from_y * mask->width +
-		    from_x;
-		uint16_t *out = pixels + y * SIZE + x;
-
-		for (int i = 0; i < width; i++) {
-			const unsigned int alpha = in[i];
-
-			if (alpha > 60)
-				out[i] = color;
-			else if (alpha > 1)
-				out[i] = panel_blend(out[i], color, alpha);
-		}
-	}
-}
-
 void
 panel_icon(enum icon which, int x, int y, uint16_t color)
 {
-	stamp(eqml_kit_node_icons, (int)which * ICON, 0, ICON, ICON, x, y,
-	    color);
-}
+	const int width =
+	    eqml_kit.program->nodes[eqml_kit_node_icons].bitmap->width;
+	int height = ICON, skip;
 
-/* Take one character. A wrong sequence gives one unknown character. */
-static uint32_t
-next_code(const char **text)
-{
-	const unsigned char *s = (const unsigned char *)*text;
-	uint32_t code = *s++;
-	int more = code < 0x80 ? 0 : (code & 0xe0) == 0xc0 ? 1 :
-	    (code & 0xf0) == 0xe0 ? 2 : (code & 0xf8) == 0xf0 ? 3 : -1;
+	if (x < 0 || x + ICON > SIZE || !rows(&y, &height, &skip))
+		return;
+	for (int j = 0; j < height; j++) {
+		const uint8_t *in = icons + (skip + j) * width +
+		    (int)which * ICON;
+		uint16_t *out = pixels + (y + j) * SIZE + x;
 
-	if (more > 0)
-		code &= 0x3fU >> more;
-	for (; more > 0 && (*s & 0xc0) == 0x80; more--)
-		code = code << 6 | (*s++ & 0x3f);
-	*text = (const char *)s;
-	return more == 0 ? code : 0xfffd;
-}
-
-static const struct glyph *
-find_glyph(enum font font, uint32_t code)
-{
-	size_t low = 0, high = fonts[font].count;
-
-	while (low < high) {
-		const size_t middle = (low + high) / 2;
-		const struct glyph *g = &fonts[font].glyphs[middle];
-
-		if (g->code == code)
-			return g;
-		if (g->code < code)
-			low = middle + 1;
-		else
-			high = middle;
+		for (int i = 0; i < ICON; i++)
+			if (in[i] > 1)
+				out[i] = panel_blend(out[i], color, in[i]);
 	}
-	return code == '?' ? &fonts[font].glyphs[0] : find_glyph(font, '?');
 }
 
-int
-panel_text_width(enum font font, const char *text)
+/* Names of networks and cut texts can have wrong bytes. Put a "?" there, because
+ * the Runtime refuses the text. */
+static const char *
+readable(const char *utf8)
 {
-	int width = 0;
+	static char copy[2100];
+	size_t from = 0, to = 0;
+	uint32_t code;
 
-	while (*text != '\0')
-		width += find_glyph(font, next_code(&text))->advance;
-	return width;
+	while (utf8[from] != '\0') {
+		const size_t size = eqml_next_letter(utf8 + from, &code);
+
+		if (size == 0)
+			break;
+		from += size;
+	}
+	if (utf8[from] == '\0')
+		return utf8;
+	for (from = 0; utf8[from] != '\0' && to + 4 < sizeof(copy);) {
+		const size_t size = eqml_next_letter(utf8 + from, &code);
+
+		if (size == 0) {
+			copy[to++] = '?';
+			from++;
+		} else {
+			memcpy(copy + to, utf8 + from, size);
+			to += size;
+			from += size;
+		}
+	}
+	copy[to] = '\0';
+	return copy;
+}
+
+static struct eqml_text
+styled(enum font font, int x, int y, const char *text, uint16_t color)
+{
+	const struct eqml_font *f =
+	    eqml_kit.program->nodes[fonts[font]].layout.font;
+	static int above[COUNT(fonts)];
+
+	/* A place on a page is that of the highest letter, not of the line. */
+	if (above[font] == 0) {
+		above[font] = f->line_height;
+		for (size_t i = 0; i < f->glyph_count; i++)
+			if (f->glyphs[i].height != 0 &&
+			    f->glyphs[i].top < above[font])
+				above[font] = f->glyphs[i].top;
+	}
+	return (struct eqml_text){ .prefix = readable(text), .binding = -1, .x = x,
+	    .y = y - above[font], .color = color, .pixel_size = 16,
+	    .layout = { .font = f } };
+}
+
+/* Return the row after the text. */
+static int
+draw(const struct eqml_text *text)
+{
+	const struct eqml_region region = { 0, (uint16_t)clip_top, SIZE,
+	    (uint16_t)(clip_bottom - clip_top) };
+	struct eqml_text_shape shape;
+	int y = text->y, height, skip;
+
+	if (eqml_text_shape(NULL, NULL, text, &shape) == -1)
+		return y;
+	height = (int)shape.height;
+	if (rows(&y, &height, &skip))
+		(void)eqml_text_draw(text, pixels, SIZE, &region);
+	return text->y + (int)shape.height;
 }
 
 int
-panel_text(enum font font, int x, int y, int limit, const char *text,
+panel_text_width(enum font font, const char *utf8)
+{
+	const struct eqml_text text = styled(font, 0, 0, utf8, 0);
+	struct eqml_text_shape shape;
+
+	return eqml_text_shape(NULL, NULL, &text, &shape) == -1 ? 0 :
+	    (int)shape.width;
+}
+
+int
+panel_text(enum font font, int x, int y, int limit, const char *utf8,
     uint16_t color)
 {
-	const int cut = panel_text_width(font, text) > limit;
-	const struct glyph *dots = find_glyph(font, 0x2026);
-	const int end = x + limit - (cut ? dots->advance : 0);
+	struct eqml_text text = styled(font, x, y, utf8, color);
+	int width = panel_text_width(font, utf8);
 
-	while (*text != '\0') {
-		const struct glyph *g = find_glyph(font, next_code(&text));
-
-		if (cut && x + g->advance > end) {
-			stamp(fonts[font].node, dots->x, dots->y, dots->width,
-			    fonts[font].height, x + dots->left, y, color);
-			return x + dots->advance;
-		}
-		stamp(fonts[font].node, g->x, g->y, g->width,
-		    fonts[font].height, x + g->left, y, color);
-		x += g->advance;
+	if (width > limit) {
+		text.layout.width = (uint16_t)limit;
+		text.layout.elide = 1;
+		width = limit;
 	}
-	return x;
+	(void)draw(&text);
+	return x + width;
+}
+
+int
+panel_lines(int x, int y, int width, int step, unsigned int limit,
+    enum eqml_align align, const char *utf8, uint16_t color)
+{
+	struct eqml_text text = styled(SMALL, x, y, utf8, color);
+
+	if (*utf8 == '\0')
+		return y;
+	text.layout.width = (uint16_t)width;
+	text.layout.line_height = (uint8_t)step;
+	text.layout.max_lines = (uint8_t)limit;
+	text.layout.align = (uint8_t)align;
+	text.layout.wrap = EQML_WRAP;
+	text.layout.elide = 1;
+	return draw(&text) + y - text.y;
 }
 
 void
 panel_label(uint16_t *out, int width, int height, int x, int y,
-    const char *text, uint16_t color)
+    const char *utf8, uint16_t color)
 {
-	const struct eqml_bitmap *mask =
-	    eqml_kit.program->nodes[fonts[SMALL].node].bitmap;
-	uint16_t line[64];
+	const struct eqml_text text = styled(SMALL, x, y, utf8, color);
+	const struct eqml_region all = { 0, 0, (uint16_t)width,
+	    (uint16_t)height };
 
-	while (*text != '\0') {
-		const struct glyph *g = find_glyph(SMALL, next_code(&text));
-		const int left = x + g->left;
-
-		x += g->advance;
-		if (left < 0 || left + g->width > width || g->width > 64)
-			continue;
-		for (int j = 0; j < fonts[SMALL].height; j++) {
-			if (y + j < 0 || y + j >= height)
-				continue;
-			eqml_bitmap_read(mask, (uint16_t)(g->y + j), g->x,
-			    g->width, line);
-			for (int i = 0; i < g->width; i++) {
-				uint16_t *p = out + (y + j) * width + left + i;
-
-				*p = panel_blend(*p, color, line[i] >> 5 & 63);
-			}
-		}
-	}
+	(void)eqml_text_draw(&text, out, (size_t)width, &all);
 }
 
 void

@@ -3,25 +3,16 @@
 # Copyright (c) 2026 EmberBSD contributors.
 """Draw the images of Spark and write Spark.qml from Spark.qml.in.
 
-Run it only to change the design. It needs Pillow, cairocffi, NumPy and the
-variable fonts Inter and Source Serif 4 (SIL Open Font License). The words come from
-Captions.qml, and their translations from i18n/.
+Run it only to change the design. It needs Pillow, cairocffi and NumPy.
 """
-import argparse
 import math
 from pathlib import Path
-import json
 import re
-from xml.etree import ElementTree
 
 import cairocffi as cairo
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
-
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--fonts", type=Path, required=True)
-args = parser.parse_args()
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "art"
 OUT.mkdir(exist_ok=True)
@@ -29,19 +20,6 @@ OUT.mkdir(exist_ok=True)
 BG, PANEL, EDGE = "#141b1d", "#222c2f", "#34423f"
 ORANGE, CREAM, MUTED, MINT, INK = "#ff9560", "#f8f3e8", "#9aa8a6", "#a8f0b8", "#1d1512"
 sizes = {}
-# The sources are English. The titles have a font of their own.
-CAPTIONS = {name: json.loads(text) for name, text in
-            re.findall(r'id: (\w+); text: qsTr\(("[^"]*")\)', (HERE / "Captions.qml").read_text("utf-8"))}
-TEXTS, titles = {}, ""
-for file in sorted((HERE / "i18n").glob("spark_*.ts")):
-    tree = ElementTree.parse(file).getroot()
-    found = {(c.findtext("name"), m.findtext("source")): m for c in tree.iter("context") for m in c.iter("message")
-             if m.find("translation").get("type") not in ("obsolete", "vanished")}
-    TEXTS[tree.get("language")] = {name: found["Captions", text].findtext("translation") or text
-                                   for name, text in CAPTIONS.items()}
-    titles += "".join(m.findtext("source") + m.findtext("translation") for m in found.values()
-                      if m.findtext("comment") == "title")
-TEXTS["en"] = CAPTIONS
 
 
 def rgb(text):
@@ -55,53 +33,6 @@ def save(name, image):
         image = image.quantize(256, dither=Image.Dither.NONE).convert("RGB")
     image.save(OUT / f"{name}.png")
     sizes[name] = image.size
-
-
-def font(face, size):
-    """serif: the voice of Spark; sans: facts and controls."""
-    path, weight = {
-        "serif": ("SourceSerif4.ttf", 420), "italic": ("SourceSerif4-Italic.ttf", 400),
-        "sans": ("Inter.ttf", 450),
-        "bold": ("Inter.ttf", 620)}[face]
-    f = ImageFont.truetype(str(args.fonts / path), size)
-    # Optical size and weight, in the order of the file.
-    f.set_variation_by_axes([
-        weight if axis["maximum"] >= 900 else min(max(size, axis["minimum"]), axis["maximum"])
-        for axis in f.get_variation_axes()])
-    return f
-
-
-def words(name, draw, *args, **options):
-    """One image for each language. They have one size, because they go to one
-    place: a blank image in Spark.qml."""
-    images = {code: draw(TEXTS[code][name], *args, **options) for code in TEXTS}
-    width = max(i.width for i in images.values())
-    width += width % 2
-    height = max(i.height for i in images.values())
-    left = options.get("align") == "left"
-    for code, image in images.items():
-        whole = Image.new("RGB", (width, height), rgb(BG))
-        whole.paste(image, (0 if left else (width - image.width) // 2, (height - image.height) // 2))
-        save(f"{code}-{name}", whole)
-    save(f"blank-{name}", Image.new("RGB", (width, height), rgb(BG)))
-
-
-def text(value, face, size, color=CREAM, bg=BG, gap=1.22, align="center"):
-    """One image for the lines of a text. It has no margin at the sides."""
-    f = font(face, size)
-    lines = value.split("\n")
-    step = round(size * gap)
-    ascent, descent = f.getmetrics()
-    boxes = [f.getbbox(line) for line in lines]
-    left = min(b[0] for b in boxes)
-    width = max(b[2] for b in boxes) - left
-    image = Image.new("RGB", (width, step * (len(lines) - 1) + ascent + descent), rgb(bg))
-    draw = ImageDraw.Draw(image)
-    for i, line in enumerate(lines):
-        x = -left + (0 if align == "left" else (width - (boxes[i][2] - boxes[i][0])) // 2)
-        draw.text((x, i * step), line, font=f, fill=rgb(color))
-    rows = np.flatnonzero((np.asarray(image) != rgb(bg)).any((1, 2)))
-    return image.crop((0, rows[0], width, rows[-1] + 1))
 
 
 # Icons on a 24 x 24 grid, as strokes.
@@ -274,24 +205,16 @@ class Canvas:
         return Image.fromarray(data[:, :w, 2::-1].copy())
 
 
-def button(label, width, height, kind=None, fill=ORANGE, ink=INK, size=22, radius=18):
+def button(width, height, kind=None, fill=ORANGE, ink=INK, radius=18, label=True):
+    """The place of a label, with an icon at its left or alone."""
     canvas = Canvas(width, height)
     canvas.set(fill)
     rounded(canvas.c, 0, 0, width, height, radius)
     canvas.c.fill()
-    f = font("bold", size)
-    box = f.getbbox(label) if label else (0, 0, 0, 0)
-    total = box[2] - box[0] + ((size + 14 if label else size + 6) if kind else 0)
-    x = (width - total) / 2
     if kind:
-        glyph = size + 6 if label else 30
-        icon(canvas.c, kind, x if label else (width - 30) / 2, (height - glyph) / 2, glyph, ink)
-        x += size + 14
-    image = canvas.image()
-    if label:
-        middle = f.getbbox("н")
-        ImageDraw.Draw(image).text((x - box[0], height / 2 - (middle[1] + middle[3]) / 2), label, font=f, fill=rgb(ink))
-    return image
+        glyph = 28 if label else 30
+        icon(canvas.c, kind, 22 if label else (width - glyph) / 2, (height - glyph) / 2, glyph, ink)
+    return canvas.image()
 
 
 SIZE = 196
@@ -388,59 +311,16 @@ save("status-power", Image.new("RGB", (90, 26), rgb(BG)))
 save("status-traffic", Image.new("RGB", (130, 24), rgb(BG)))
 save("slot-picture", Image.new("RGB", (56, 64), rgb(PANEL)))
 
-# The voice of Spark on the main page.
-words("hello", text, "serif", 29)
-words("free", text, "serif", 29)
-words("deaf", text, "serif", 29)
-words("talk", button, 268, 70, "mic")
-save("close", button("", 58, 58, "close", PANEL, CREAM))
-
-# The camera.
-words("aim", text, "bold", 22, align="left")
-words("wait", text, "serif", 24, MUTED)
-words("none", text, "serif", 24, MUTED)
-words("shot", button, 268, 66, "camera")
-words("use", button, 268, 66, "check")
-words("retake", button, 126, 66, None, PANEL, CREAM, 19)
+save("close", button(58, 58, "close", PANEL, CREAM, label=False))
+save("talk", button(268, 70, "mic"))
+save("shot", button(268, 66, "camera"))
+save("use", button(268, 66, "check"))
+save("retake", button(126, 66, None, PANEL, CREAM))
 save("camera-slot", Image.new("RGB", (288, 288), rgb(BG)))
 
-# The settings draw their own text: names of networks are not known here. The
-# fonts and icons are masks in a second scene, Kit.qml.
+# The masks of the icons are in a second scene, Kit.qml.
 KIT = HERE / "kit"
 KIT.mkdir(exist_ok=True)
-ASCII = "".join(map(chr, range(0x20, 0x7f)))
-RUSSIAN = "".join(map(chr, range(0x410, 0x450))) + "Ёё«»„“”‘’—–·…№°•±≈×→€₽²−Ω"
-header = ["/* Written by make-art.py. */", "struct glyph { uint16_t code, x, y; uint8_t width; int8_t left; uint8_t advance; };"]
-
-
-def mask(name, image):
-    image.convert("RGB").save(KIT / f"{name}.png")
-
-
-for name, face, size, chars in (("small", "sans", 18, ASCII + RUSSIAN), ("bold", "bold", 21, ASCII + RUSSIAN),
-                                ("title", "serif", 30, titles)):
-    f = font(face, size)
-    ascent, descent = f.getmetrics()
-    top = min(f.getbbox(ch)[1] for ch in chars if ch != " ")
-    height = max(f.getbbox(ch)[3] for ch in chars) - top
-    glyphs, x, y = [], 0, 0
-    for ch in sorted(set(chars)):
-        box = f.getbbox(ch)
-        width = max(box[2] - box[0], 1)
-        if x + width > 512:
-            x, y = 0, y + height
-        glyphs.append((ch, x, y, width, box[0], round(f.getlength(ch))))
-        x += width
-    atlas = Image.new("L", (512, y + height), 0)
-    draw = ImageDraw.Draw(atlas)
-    for ch, x, y, width, left, advance in glyphs:
-        cell = Image.new("L", (width, height), 0)
-        ImageDraw.Draw(cell).text((-left, -top), ch, font=f, fill=255)
-        atlas.paste(cell, (x, y))
-    mask(f"font-{name}", atlas)
-    header.append(f"static const struct glyph font_{name}[] = {{")
-    header += [f"\t{{ {ord(ch)}, {x}, {y}, {w}, {l}, {a} }}," for ch, x, y, w, l, a in glyphs]
-    header += ["};", f"#define FONT_{name.upper()}_HEIGHT {height}"]
 ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "sun", "speaker", "battery", "mind",
          "erase", "shift", "check", "chip", "plug", "warning", "button", "globe")
 sheet = Image.new("L", (28 * len(ICONS), 28), 0)
@@ -448,36 +328,20 @@ for index, kind in enumerate(ICONS):
     canvas = Canvas(28, 28, "#000000")
     icon(canvas.c, kind, 0, 0, 28, "#ffffff")
     sheet.paste(canvas.image().convert("L"), (28 * index, 0))
-mask("icons", sheet)
-header.append("enum icon { " + ", ".join("ICON_" + k.upper().replace("-", "_") for k in ICONS) + " };")
-(HERE / "kit-data.h").write_text("\n".join(header) + "\n")
+sheet.convert("RGB").save(KIT / "icons.png")
+header = "/* Written by make-art.py. */\nenum icon { " + ", ".join("ICON_" + k.upper().replace("-", "_") for k in ICONS) + " };\n"
+(HERE / "kit-data.h").write_text(header)
 
 
 def fill(match):
-    """{name} is a source with its size; {c:name:center} a centered x."""
-    parts = match[1].split(":")
-    if parts[0] == "c":
-        return str(round(int(parts[2]) - sizes[parts[1]][0] / 2))
-    if parts[0] == "w":
-        return str(sizes[parts[1]][0])
-    return f'source: "art/{parts[0]}.png"'
+    return f'source: "art/{match[1]}.png"'
 
 
 template = (HERE / "Spark.qml.in").read_text()
 used = set(re.findall(r"@([a-z0-9-]+)@", template))
 missing = used - sizes.keys()
 assert not missing, missing
-template = re.sub(r"@(c:[^@]+|w:[^@]+|[a-z0-9-]+)@", fill, template)
+template = re.sub(r"@([a-z0-9-]+)@", fill, template)
 (HERE / "Spark.qml").write_text(template)
-# The second scene has the words. The compiler gives each image a number.
-names = "hello", "free", "deaf", "talk", "aim", "wait", "none", "shot", "use", "retake"
-lines = ["// SPDX-License-Identifier: BSD-2-Clause", "// Copyright (c) 2026 EmberBSD contributors.",
-         "// The words of Spark in each language. No program shows this scene: spark.c takes its images.",
-         "// make-art.py writes this file.", "import QtQuick", "", "Item {", "    width: 480; height: 480"]
-for code in TEXTS:
-    for name in names:
-        lines.append(f'    Image {{ id: {code}{name.capitalize()}; source: "art/{code}-{name}.png" }}')
-        used.add(f"{code}-{name}")
-(HERE / "Words.qml").write_text("\n".join(lines + ["    MouseArea { anchors.fill: parent }", "}", ""]))
 unused = sizes.keys() - used
 print("pixels", sum(w * h for n, (w, h) in sizes.items() if n in used), "unused", sorted(unused))

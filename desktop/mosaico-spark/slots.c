@@ -281,17 +281,8 @@ port_live(int port, enum module module)
 static int
 lines(int x, int y, const char *text, uint16_t color)
 {
-	char line[160];
-
-	while (*text != '\0') {
-		const size_t length = strcspn(text, "\n");
-
-		(void)snprintf(line, sizeof(line), "%.*s", (int)length, text);
-		panel_text(SMALL, x, y, 480 - x, line, color);
-		y += LINE;
-		text += length + (text[length] == '\n');
-	}
-	return y;
+	return panel_lines(x, y, LEFT + WIDE + 12 - x, LINE, 0, EQML_ALIGN_LEFT,
+	    text, color);
 }
 
 static void

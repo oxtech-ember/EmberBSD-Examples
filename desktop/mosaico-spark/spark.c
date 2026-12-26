@@ -15,7 +15,6 @@
 #include "camera.h"
 #include "device.h"
 #include "mosaico-spark.h"
-#include "mosaico-spark-words.h"
 #include "panel.h"
 #include "say.h"
 #include "settings.h"
@@ -44,19 +43,6 @@ static const size_t pages[] = { N(homePage), N(lookPage), N(panelPage),
 static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
-
-/* The pictures with words, for each language in the order of enum language. */
-#define WORDS(l) { eqml_words_node_##l##Hello, eqml_words_node_##l##Free, \
-	eqml_words_node_##l##Deaf, eqml_words_node_##l##Talk, \
-	eqml_words_node_##l##Aim, eqml_words_node_##l##Wait, \
-	eqml_words_node_##l##None, eqml_words_node_##l##Shot, \
-	eqml_words_node_##l##Use, eqml_words_node_##l##Retake }
-static const size_t words[LANGUAGE_COUNT][10] = {
-	[LANGUAGE_RU] = WORDS(ru), [LANGUAGE_EN] = WORDS(en)
-};
-static const size_t word_places[10] = { N(sayHello), N(sayFree), N(sayDeaf),
-	N(doTalk), N(aim), N(cameraWait), N(cameraNone), N(doShot), N(doUse),
-	N(doRetake) };
 
 static struct {
 	struct eqml_ui *ui;
@@ -159,13 +145,12 @@ go(enum page page)
 	move(pages[page], EQML_AXIS_Y, 0, 320, EQML_OUT_CUBIC);
 }
 
+/* The user can change the language in the settings. */
 static void
 show_words(void)
 {
-	for (size_t i = 0; i < COUNT(word_places); i++)
-		if (eqml_ui_set_bitmap(spark.ui, word_places[i],
-		    eqml_words.program->nodes[words[settings.language][i]].bitmap) == -1)
-			spark.error = 1;
+	if (eqml_ui_retranslate(spark.ui) == -1)
+		spark.error = 1;
 }
 
 static void

@@ -238,33 +238,14 @@ end(int y)
 static void
 note(int *y, const char *text)
 {
-	char line[160];
-
-	while (*text != '\0') {
-		const size_t length = strcspn(text, "\n");
-
-		(void)snprintf(line, sizeof(line), "%.*s", (int)length, text);
-		panel_text(SMALL, LEFT, *y, WIDE, line, MUTED);
-		*y += 26;
-		text += length + (text[length] == '\n');
-	}
-	*y += 8;
+	*y = panel_lines(LEFT, *y, WIDE + 12, 26, 0, EQML_ALIGN_LEFT, text,
+	    MUTED) + 8;
 }
 
 static void
 middle(int *y, const char *text)
 {
-	char line[160];
-
-	while (*text != '\0') {
-		const size_t length = strcspn(text, "\n");
-
-		(void)snprintf(line, sizeof(line), "%.*s", (int)length, text);
-		panel_text(SMALL, 240 - panel_text_width(SMALL, line) / 2, *y,
-		    WIDE, line, MUTED);
-		*y += 28;
-		text += length + (text[length] == '\n');
-	}
+	*y = panel_lines(LEFT, *y, WIDE, 28, 0, EQML_ALIGN_HCENTER, text, MUTED);
 }
 
 static void

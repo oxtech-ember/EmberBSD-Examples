@@ -5,20 +5,20 @@ set -eu
 src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 qml_app=mosaico-spark
 . "$src/../qml-wscons-rv32.sh"
-qml_scene "$src/Spark.qml" spark --pack-images --pngtopam "$HOST_PREFIX/bin/pngtopam" \
-    --header "$qml_generated/$qml_app.h"
 python=${PYTHON:-$HOST_PREFIX/bin/python3.15}
-# The masks for the text of the settings and the words in each language are in
-# scenes of their own.
-for scene in Kit Words; do
-	name=$(printf %s "$scene" | tr KW kw)
-	"$python" "$EMBER_SDK_SOURCE/scripts/qml-compile.py" "$src/$scene.qml" \
-	    --name "$name" -o "$qml_generated/$qml_app-$name.c" \
-	    --header "$qml_generated/$qml_app-$name.h" \
-	    --pack-images --pngtopam "$HOST_PREFIX/bin/pngtopam"
-	qml_object "$qml_generated/$qml_app-$name.c" "$qml_objs/$name.o"
-done
-"$python" "$EMBER_SDK_SOURCE/scripts/qml-translate.py" "$src/i18n/spark_ru.ts" \
+freetype=$HOST_PREFIX/lib/libfreetype.so
+[ -e "$freetype" ] || freetype=${freetype%.so}.dylib
+translation=$src/i18n/spark_ru.ts
+qml_scene "$src/Spark.qml" spark --pack-images --pngtopam "$HOST_PREFIX/bin/pngtopam" \
+    --freetype "$freetype" --ts "$translation" --header "$qml_generated/$qml_app.h"
+# The fonts and icons for the pages that the program draws are in a scene of
+# their own.
+"$python" "$EMBER_SDK_SOURCE/scripts/qml-compile.py" "$src/Kit.qml" --name kit \
+    -o "$qml_generated/$qml_app-kit.c" --header "$qml_generated/$qml_app-kit.h" \
+    --pack-images --pngtopam "$HOST_PREFIX/bin/pngtopam" \
+    --freetype "$freetype" --ts "$translation"
+qml_object "$qml_generated/$qml_app-kit.c" "$qml_objs/kit.o"
+"$python" "$EMBER_SDK_SOURCE/scripts/qml-translate.py" "$translation" \
     --name spark --check-printf -o "$qml_generated/$qml_app-ts.c" \
     --header "$qml_generated/$qml_app-ts.h"
 qml_object "$qml_generated/$qml_app-ts.c" "$qml_objs/ts.o"
@@ -38,6 +38,6 @@ qml_object "$src/../mosaico-showcase/camera-picture.c" \
 qml_link "$qml_objs/app.o" "$qml_objs/spark.o" "$qml_objs/camera.o" \
     "$qml_objs/camera-picture.o" "$qml_objs/settings.o" "$qml_objs/wifi.o" \
     "$qml_objs/device.o" "$qml_objs/panel.o" "$qml_objs/kit.o" \
-    "$qml_objs/words.o" "$qml_objs/ts.o" \
+    "$qml_objs/ts.o" \
     "$qml_objs/talk.o" "$qml_objs/jpeg.o" "$qml_objs/say.o" \
     "$qml_objs/status.o" "$qml_objs/slots.o"

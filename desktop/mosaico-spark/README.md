@@ -90,9 +90,9 @@ on the settings pages. It adds a block at the end and does not change the blocks
 of other networks, thus two saves of one network give two blocks. WPA2 and WPA3
 with a password and open networks work. Enterprise networks do not.
 
-The text of the settings changes at run time, but the QML compiler links only
-fixed images. Thus `settings.c` and `panel.c` draw these pages into one picture
-for `panelPage`. The letters and icons are masks in a second scene, `Kit.qml`.
+The settings are drawn by the program and not by QML: `settings.c` and `panel.c`
+draw these pages into one picture for `panelPage`. The fonts and the masks of the
+icons are in a second scene, `Kit.qml`.
 
 The host test runs `wifi.c` with a model of `wpa_supplicant`:
 
@@ -177,21 +177,20 @@ the server `rdate_host` in `/etc/rc.conf` when the board gets its address.
 
 The translations use the tools of Qt. The texts in the code are English:
 `translate("Settings", "Volume")` in C, as `QCoreApplication::translate()`, and
-`qsTr()` in `Captions.qml`. `i18n/spark_ru.ts` has the Russian ones. Change
+`qsTr()` in `Spark.qml`. `i18n/spark_ru.ts` has the Russian ones. Change
 that file with Qt Linguist or an editor. After a change of a text in the code,
 let `lupdate` find it:
 
 ```sh
 cd desktop/mosaico-spark
-lupdate Captions.qml *.c -locations none -no-obsolete \
+lupdate Spark.qml *.c -locations none -no-obsolete \
     -source-language en -target-language ru -ts i18n/spark_ru.ts
-python3 -B test-texts.py
 ```
 
 The build makes C tables from the TS file with
 [`qml-translate.py`](https://github.com/oxtech-ember/EmberBSD-SDK/blob/main/docs/qml.md#translations)
 of the SDK. It stops if a translation has other values like `%d` than the English
-text. `test-texts.py` tells if the fonts do not have a letter.
+text, or if the fonts do not have a letter.
 
 The language of the settings is also the language of the conversation:
 `SPARK_LANGUAGE` gives it to the speech recognition, and a text in `talk.c` tells
@@ -199,11 +198,9 @@ the model to answer in it. A voice model must know the language, too. The titles
 of the readings are in `talk.c` by the `name` in `agent.json`; a reading with
 another name shows its own `title`.
 
-The texts of `Captions.qml` are in pictures. Run `make-art.py` after a change of
-them or of a title. To add a language, make its TS file, give it to
-`qml-translate.py` in `build.sh`, and add the language to `settings.h`,
-`settings.c` and `words` in `spark.c`. The fonts have the Latin and Russian
-letters. A language with other letters needs them in `make-art.py`, too.
+To add a language, make its TS file, give it to `qml-translate.py` and
+`qml-compile.py` in `build.sh`, and add the language to `settings.h` and
+`settings.c`. The fonts get the letters of the TS files during the build.
 
 ## Build and run
 
@@ -220,17 +217,20 @@ The result is `$OUT/mosaico-spark`. The camera conversion comes from the
 
 ## Design
 
-`make-art.py` draws all images and the letters for the settings, and writes `Spark.qml` from `Spark.qml.in`: it
-puts in the image names and centers the texts. `Words.qml` has the pictures with words in each language. Run it only to change the design:
+`make-art.py` draws all images, and writes `Spark.qml` from `Spark.qml.in`: it puts
+in the image names. Run it only to change the design. It needs Pillow, cairocffi
+and NumPy:
 
 ```sh
-python3 make-art.py --fonts /path/to/fonts
+python3 make-art.py
 ```
 
-It needs Pillow, cairocffi, NumPy, and the variable fonts
-[Inter](https://github.com/rsms/inter) (`Inter.ttf`) and
-[Source Serif 4](https://github.com/adobe-fonts/source-serif) (`SourceSerif4.ttf`,
-`SourceSerif4-Italic.ttf`), both with the SIL Open Font License. The serif font
+The directory `fonts` has the unchanged variable fonts
+[Inter](https://github.com/rsms/inter) 4.001 and
+[Source Serif 4](https://github.com/adobe-fonts/source-serif) 4.004 from
+[Google Fonts](https://github.com/google/fonts), both with the SIL Open Font
+License. The QML compiler makes the glyphs in the sizes that the program uses, see
+[Fonts](https://github.com/oxtech-ember/EmberBSD-SDK/blob/main/docs/qml.md#fonts). The serif font
 is the voice of Spark; Inter is for facts and controls. The images have the
 color of the background in place of an alpha plane, which halves the memory for
 the pixel processor. Four images of the ring make an endless rotation: after 12

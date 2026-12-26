@@ -36,6 +36,11 @@ int panel_text_width(enum font, const char *utf8);
 /* Return the x after the text. A text wider than the limit ends with dots. */
 int panel_text(enum font, int x, int y, int limit, const char *utf8,
     uint16_t color);
+/* Draw a small text with its new lines, and more where the width needs them. The
+ * lines are step rows apart. A text of more lines than the limit, which can be
+ * 0, ends with dots. Return the row after it. */
+int panel_lines(int x, int y, int width, int step, unsigned int limit,
+    enum eqml_align, const char *utf8, uint16_t color);
 /* Mix a color with the one below it. The alpha is from 0 to 63. */
 uint16_t panel_blend(uint16_t below, uint16_t color, unsigned int alpha);
 /* Draw a small text in a picture of the caller. The page can be closed. */

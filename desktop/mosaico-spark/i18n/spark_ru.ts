@@ -2,53 +2,6 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru" sourcelanguage="en">
 <context>
-    <name>Captions</name>
-    <message>
-        <source>What shall we explore?</source>
-        <translation>Что разберём?</translation>
-    </message>
-    <message>
-        <source>The slot is free.
-Power off, then unplug.</source>
-        <translation>Разъём свободен.
-Вынимай без питания.</translation>
-    </message>
-    <message>
-        <source>You turned this off.
-The settings turn it on.</source>
-        <translation>Ты это выключил.
-Включается в настройках.</translation>
-    </message>
-    <message>
-        <source>Talk</source>
-        <translation>Говорить</translation>
-    </message>
-    <message>
-        <source>Show me</source>
-        <translation>Показывай</translation>
-    </message>
-    <message>
-        <source>Opening my eye</source>
-        <translation>Открываю глаз</translation>
-    </message>
-    <message>
-        <source>I see no camera</source>
-        <translation>Не вижу камеру</translation>
-    </message>
-    <message>
-        <source>Take a photo</source>
-        <translation>Снять кадр</translation>
-    </message>
-    <message>
-        <source>Use this one</source>
-        <translation>Беру этот</translation>
-    </message>
-    <message>
-        <source>Again</source>
-        <translation>Ещё раз</translation>
-    </message>
-</context>
-<context>
     <name>Device</name>
     <message>
         <source>%ld min</source>
@@ -861,6 +814,53 @@ with the orange button on top:</source>
     <message>
         <source>Press</source>
         <translation>Нажми</translation>
+    </message>
+</context>
+<context>
+    <name>Spark</name>
+    <message>
+        <source>What shall we explore?</source>
+        <translation>Что разберём?</translation>
+    </message>
+    <message>
+        <source>The slot is free.
+Power off, then unplug.</source>
+        <translation>Разъём свободен.
+Вынимай без питания.</translation>
+    </message>
+    <message>
+        <source>You turned this off.
+The settings turn it on.</source>
+        <translation>Ты это выключил.
+Включается в настройках.</translation>
+    </message>
+    <message>
+        <source>Talk</source>
+        <translation>Говорить</translation>
+    </message>
+    <message>
+        <source>Show me</source>
+        <translation>Показывай</translation>
+    </message>
+    <message>
+        <source>Opening my eye</source>
+        <translation>Открываю глаз</translation>
+    </message>
+    <message>
+        <source>I see no camera</source>
+        <translation>Не вижу камеру</translation>
+    </message>
+    <message>
+        <source>Take a photo</source>
+        <translation>Снять кадр</translation>
+    </message>
+    <message>
+        <source>Use this one</source>
+        <translation>Беру этот</translation>
+    </message>
+    <message>
+        <source>Again</source>
+        <translation>Ещё раз</translation>
     </message>
 </context>
 <context>
