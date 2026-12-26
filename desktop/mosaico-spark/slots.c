@@ -8,20 +8,18 @@
 
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "mosaico-spark.h"
 #include "translate.h"
 #include "slots.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define LEFT 28
-#define WIDE 424
-#define LINE 26
 #define PINS 20
 #define SKY RGB(0x8c, 0xc4, 0xff)
 #define SAND RGB(0xff, 0xd2, 0x7a)
-#define BLACK RGB(0x08, 0x0b, 0x0c)
 #define BOTH (1U << SIDE_LEFT | 1U << SIDE_RIGHT)
 
 /* The memory of a module: the first section of the description, version 1, in
@@ -253,12 +251,6 @@ port_name(int port)
 }
 
 const char *
-port_use(int port)
-{
-	return translate("Slots", find_port(port)->use);
-}
-
-const char *
 port_tag(int port)
 {
 	return translate("Slots", find_port(port)->tag);
@@ -278,76 +270,148 @@ port_live(int port, enum module module)
 	    find_port(port)->works;
 }
 
-static int
-lines(int x, int y, const char *text, uint16_t color)
+#define N(name) eqml_spark_node_##name
+#define P(name) eqml_spark_property_##name
+#define T(name) eqml_spark_text_##name
+
+static const struct eqml_bitmap *
+picture(enum icon icon)
 {
-	return panel_lines(x, y, LEFT + WIDE + 12 - x, LINE, 0, EQML_ALIGN_LEFT,
-	    text, color);
+	const size_t node = icon == ICON_CAMERA ? N(portCamera) :
+	    icon == ICON_PLUG ? N(portPlug) : icon == ICON_BUTTON ? N(portButton) :
+	    icon == ICON_MIND ? N(portMind) : icon == ICON_SPEAKER ?
+	    N(portSpeaker) : icon == ICON_BATTERY ? N(portBattery) : N(portChip);
+
+	return eqml_spark.program->nodes[node].bitmap;
 }
 
-static void
-centered(enum font font, int x, int y, const char *text, uint16_t color)
+int
+slot_show_list(struct eqml_ui *ui, enum side side)
 {
-	const int width = panel_text_width(font, text);
+	int port, row = 0;
 
-	panel_text(font, x - width / 2, y, width, text, color);
+	for (; (port = slot_port(side, (size_t)row)) != PORT_NONE; row++) {
+		const size_t at = (size_t)row * eqml_spark_step_slotPages_ports;
+		const size_t text = (size_t)row *
+		    eqml_spark_text_step_slotPages_ports;
+
+		if (eqml_ui_set_bitmap(ui, N(slotPages_ports_item_picture) + at,
+		    picture(port_icon(port))) == -1 ||
+		    eqml_ui_set(ui, T(slotPages_ports_item_name) + text,
+		    port_name(port)) == -1 ||
+		    eqml_ui_set(ui, T(slotPages_ports_item_note) + text,
+		    translate("Slots", find_port(port)->use)) == -1)
+			return -1;
+	}
+	return eqml_ui_set_int(ui, P(portCount), row);
 }
 
-/* The view of the side of the case. Three pixels are one wire. */
+/* The view of the side of the case in WirePlan.qml. */
 #define ROWS (PINS / 2)
+#define PLAN 36			/* the first row of contacts */
 #define PITCH 29
 #define CHIP 23
 #define CHIP_WIDTH 66
-#define PLATE 180
-#define SECOND (LEFT + CHIP_WIDTH)	/* a chip after this is in the right column */
-#define SCREEN 16		/* the edge of the screen */
-#define BOX 300
+#define SECOND 74		/* from the left column to the right one */
+#define EDGE 208		/* the right side of the case */
+#define HEIGHT 304
+#define TOP 26			/* of the case */
+#define BOX 300			/* the other device */
+#define WIRES_MAX 5
+#define WIRE 3
 
-/* A chip of a contact: its column and row in this view. The odd contacts are
- * near the screen. The connector at the left stands on its head, thus its power
- * is at the bottom. */
-static void
-place(enum side side, int pin, int top, int *x, int *y)
+/* The number of a contact in the view, row by row. The odd contacts are near the
+ * screen. The connector at the left stands on its head, thus its power is at the
+ * bottom. */
+static int
+chip_of(enum side side, int pin)
 {
 	const int row = (pin - 1) / 2, near = pin % 2;
 	const int first = side == SIDE_RIGHT ? near : !near;
 
-	*x = LEFT + 14 + (side == SIDE_RIGHT ? SCREEN : 0) +
-	    (first ? 0 : CHIP_WIDTH + 8);
-	*y = top + 10 + PITCH * (side == SIDE_RIGHT ? ROWS - 1 - row : row);
+	return 2 * (side == SIDE_RIGHT ? ROWS - 1 - row : row) + !first;
 }
 
 static int
-draw_wires(enum side side, const struct port *port, int y)
+move_to(struct eqml_ui *ui, size_t node, int x, int y)
+{
+	return eqml_ui_set_coordinate(ui, node, EQML_AXIS_X, x, 0) == -1 ||
+	    eqml_ui_set_coordinate(ui, node, EQML_AXIS_Y, y, 0) == -1 ? -1 : 0;
+}
+
+static int
+line_at(struct eqml_ui *ui, size_t node, int x, int y, int width, int height,
+    uint16_t color)
+{
+	return move_to(ui, node, x, y) == -1 ||
+	    eqml_ui_set_size(ui, node, (uint16_t)width, (uint16_t)height) == -1 ||
+	    eqml_ui_set_color(ui, node, color) == -1 ? -1 : 0;
+}
+
+static int
+show_contact(struct eqml_ui *ui, enum side side, int pin, uint16_t color,
+    uint16_t ink)
+{
+	const size_t chip = (size_t)chip_of(side, pin);
+	const size_t at = chip * eqml_spark_step_slotPages_wires_contact;
+
+	return eqml_ui_set_color(ui, N(slotPages_wires_contact_chip) + at,
+	    color) == -1 ||
+	    eqml_ui_set_color(ui, N(slotPages_wires_contact_name) + at,
+	    ink) == -1 ||
+	    eqml_ui_set(ui, T(slotPages_wires_contact_name) + chip *
+	    eqml_spark_text_step_slotPages_wires_contact,
+	    labels[side][pin - 1]) == -1 ? -1 : 0;
+}
+
+/* Lead a wire from its contact at the row "from" to a row at the device. */
+static int
+show_wire(struct eqml_ui *ui, enum side side, const struct wire *w, int i,
+    int count, int from, int to)
+{
+	const size_t at = (size_t)i * eqml_spark_step_slotPages_wires_wire;
+	const int up = to < from;
+	const int lane = EDGE + 12 + 16 * (up ? i : count - 1 - i);
+	const int right = chip_of(side, w->pin) % 2;
+	const int start = (side == SIDE_RIGHT ? 58 : 42) +
+	    (right ? SECOND + CHIP_WIDTH : CHIP_WIDTH / 2);
+
+	return show_contact(ui, side, w->pin, w->color, INK) == -1 ||
+	    line_at(ui, N(slotPages_wires_wire_first) + at, start, from,
+	    lane - start + WIRE, WIRE, w->color) == -1 ||
+	    line_at(ui, N(slotPages_wires_wire_lane) + at, lane, up ? to : from,
+	    WIRE, abs(from - to) + WIRE, w->color) == -1 ||
+	    line_at(ui, N(slotPages_wires_wire_last) + at, lane, to,
+	    BOX - lane + 2, WIRE, w->color) == -1 ||
+	    line_at(ui, N(slotPages_wires_wire_end) + at, BOX - 4, to - 5, 13, 13,
+	    w->color) == -1 ||
+	    move_to(ui, N(slotPages_wires_wire_label) + at, BOX + 18,
+	    to - 8) == -1 ||
+	    eqml_ui_set(ui, T(slotPages_wires_wire_label) + (size_t)i *
+	    eqml_spark_text_step_slotPages_wires_wire,
+	    translate("Slots", w->end)) == -1 ? -1 : 0;
+}
+
+static int
+show_wires(struct eqml_ui *ui, enum side side, const struct port *port)
 {
 	const struct wire *wires = port->wires[side];
-	const int top = y + LINE, height = ROWS * PITCH + 14;
-	int order[5], from[5], count = 0;
-	const int screen = side == SIDE_RIGHT ? LEFT : LEFT + PLATE - SCREEN;
+	int order[WIRES_MAX], from[WIRES_MAX], count = 0, size, box;
+	const int step = 42;
 
-	centered(SMALL, side == SIDE_RIGHT ? LEFT + 30 : LEFT + PLATE - 30, y,
-	    translate("Slots", "screen"), MUTED);
-	centered(SMALL, side == SIDE_RIGHT ? LEFT + PLATE - 26 : LEFT + 26, y,
-	    translate("Slots", "back"), MUTED);
-	panel_round(LEFT, top, PLATE, height, 12, CARD);
-	panel_round(screen, top + 12, SCREEN - 4, height - 24, 5, BLACK);
-	for (int pin = 1; pin <= PINS; pin++) {
-		int x, row;
-
-		place(side, pin, top, &x, &row);
-		panel_round(x, row, CHIP_WIDTH, CHIP, 7, BG);
-		centered(SMALL, x + CHIP_WIDTH / 2, row + 1, labels[side][pin - 1],
-		    MUTED);
-	}
-	while (count < 5 && wires[count].pin != 0)
+	for (int pin = 1; pin <= PINS; pin++)
+		if (show_contact(ui, side, pin, BG, MUTED) == -1)
+			return -1;
+	while (count < WIRES_MAX && wires[count].pin != 0)
 		count++;
 	/* Wires in the order of their contacts do not cross. */
 	for (int i = 0; i < count; i++) {
-		int x, row, at = i;
-
-		place(side, wires[i].pin, top, &x, &row);
+		const int chip = chip_of(side, wires[i].pin);
 		/* From the left column a wire goes below the right one. */
-		row += x < SECOND ? CHIP + 1 : CHIP / 2 - 1;
+		const int row = PLAN + chip / 2 * PITCH +
+		    (chip % 2 == 0 ? CHIP + 1 : CHIP / 2 - 1);
+		int at = i;
+
 		for (; at > 0 && from[at - 1] > row; at--) {
 			from[at] = from[at - 1];
 			order[at] = order[at - 1];
@@ -355,155 +419,36 @@ draw_wires(enum side side, const struct port *port, int y)
 		from[at] = row;
 		order[at] = i;
 	}
-	{
-		const int step = 42, size = count * step + 40;
-		const int box = top + (height - size) / 2;
-
-		panel_round(BOX, box, LEFT + WIDE - BOX, size, 14, CARD);
-		centered(SMALL, (BOX + LEFT + WIDE) / 2, box + 8, translate("Slots", port->device),
-		    CREAM);
-		for (int i = 0; i < count; i++) {
-			const struct wire *w = &wires[order[i]];
-			const int to = box + 40 + i * step + 12;
-			const int up = to < from[i];
-			const int lane = LEFT + PLATE + 12 +
-			    16 * (up ? i : count - 1 - i);
-			int x, row, start;
-
-			place(side, w->pin, top, &x, &row);
-			start = x < SECOND ? x + CHIP_WIDTH / 2 :
-			    x + CHIP_WIDTH;
-			panel_round(x, row, CHIP_WIDTH, CHIP, 7, w->color);
-			centered(SMALL, x + CHIP_WIDTH / 2, row + 1,
-			    labels[side][w->pin - 1], INK);
-			panel_fill(start, from[i], lane - start + 3, 3,
-			    w->color);
-			panel_fill(lane, up ? to : from[i], 3,
-			    (up ? from[i] - to : to - from[i]) + 3, w->color);
-			panel_fill(lane, to, BOX - lane + 2, 3, w->color);
-			panel_round(BOX - 4, to - 5, 13, 13, 6, w->color);
-			panel_text(SMALL, BOX + 18, to - 9, 130, translate("Slots",
-			    w->end), CREAM);
-		}
+	size = count * step + 40;
+	box = TOP + (HEIGHT - size) / 2;
+	if (move_to(ui, N(slotPages_wires_other), BOX, box) == -1 ||
+	    eqml_ui_set_size(ui, N(slotPages_wires_other), 152,
+	    (uint16_t)size) == -1)
+		return -1;
+	for (int i = 0; i < WIRES_MAX; i++) {
+		if (eqml_ui_set_visible(ui, N(slotPages_wires_wire_all) +
+		    (size_t)i * eqml_spark_step_slotPages_wires_wire,
+		    i < count) == -1)
+			return -1;
+		if (i < count && show_wire(ui, side, &wires[order[i]], i, count,
+		    from[i], box + 40 + i * step + 12) == -1)
+			return -1;
 	}
-	return top + height + 12;
-}
-
-#define CASE 170
-
-/* The case from the front: the screen, the USB port and the orange button. */
-static void
-draw_case(int x, int y, int strong)
-{
-	panel_round(x + CASE - 62, y - 7, 40, 14, 5, strong ? ORANGE :
-	    RGB(0xb8, 0x60, 0x3a));
-	panel_round(x, y, CASE, CASE, 24, CREAM);
-	panel_round(x + 9, y + 9, CASE - 18, CASE - 18, 18, BLACK);
-	panel_round(x + CASE / 2 - 17, y + CASE - 6, 34, 9, 4, MUTED);
-}
-
-/* An arrow between a module and the case. */
-static void
-arrow(int x, int y, int right)
-{
-	panel_fill(x, y - 1, 26, 3, ORANGE);
-	for (int i = 0; i < 9; i++)
-		panel_fill(right ? x + 26 - i + 8 - 9 : x + i, y - i, 1, 2 * i + 1,
-		    ORANGE);
-}
-
-static int
-draw_module(enum side side, enum drawing drawing, int y)
-{
-	const int camera = drawing == CAMERA_PLAN, width = camera ? 74 : 122;
-	const int all = CASE + 42 + width, start = 240 - all / 2;
-	const int body = side == SIDE_LEFT ? start + width + 42 : start;
-	const int module = side == SIDE_LEFT ? start : start + CASE + 42;
-
-	y += 12;
-	draw_case(body, y, 0);
-	panel_round(module, y + 8, width, CASE - 16, 12, camera ? CREAM : CARD);
-	if (camera) {
-		panel_round(module + 10, y + 48, 54, 54, 27, ORANGE);
-		panel_round(module + 23, y + 61, 28, 28, 14, BLACK);
-	} else {
-		const int inner = side == SIDE_LEFT ? module + width - 18 :
-		    module + 6;
-		const int outer = side == SIDE_LEFT ? module + 6 :
-		    module + width - 50;
-
-		for (int i = 0; i < 4; i++)
-			panel_round(inner, y + 26 + i * 35, 12, 12, 3, MINT);
-		panel_round(outer, y + 63, 44, 44, 22, CREAM);
-		/* The light sensor shows the direction. */
-		panel_round(outer + 14, side == SIDE_LEFT ? y + 128 : y + 24, 18,
-		    18, 9, SAND);
-	}
-	arrow(side == SIDE_LEFT ? module + width + 8 : body + CASE + 8,
-	    y + CASE / 2, side == SIDE_LEFT);
-	return y + CASE + 22;
-}
-
-static int
-warning(int y, int camera)
-{
-	const int height = 134;
-
-	panel_round(LEFT, y, WIDE, height, 18, CARD);
-	panel_round(LEFT, y + 14, 4, height - 28, 2, ORANGE);
-	panel_icon(ICON_WARNING, 46, y + 14, ORANGE);
-	panel_text(BOLD, 88, y + 14, 350, camera ?
-	    translate("Slots", "Do not unplug a live camera") :
-	    translate("Slots", "Turn the board off first"), ORANGE);
-	(void)lines(48, y + 46, camera ?
-	    translate("Slots", "You can plug it in live, but not unplug it.\n"
-	    "It is safer to turn the board off: a short\n"
-	    "press on the button right of the USB port.") :
-	    translate("Slots", "Short press on the button right of USB.\n"
-	    "Without USB the battery still powers it.\n"
-	    "Signals are 3.3 V, and 5 V can burn them."), CREAM);
-	return y + height + 14;
+	return eqml_ui_set(ui, T(portDevice), translate("Slots", port->device));
 }
 
 int
-slot_draw_port(enum side side, int number, int y)
+slot_show_port(struct eqml_ui *ui, enum side side, int number)
 {
 	const struct port *port = find_port(number);
 
-	y = warning(y, port->drawing == CAMERA_PLAN);
-	if (port->drawing == WIRES) {
-		y = lines(LEFT, y, side == SIDE_RIGHT ?
-		    translate("Slots",
-		    "Turn the right side of the board to you,\n"
-		    "with the orange button on top:") :
-		    translate("Slots",
-		    "Turn the left side of the board to you,\n"
-		    "with the orange button on top:"), MUTED) + 10;
-		y = draw_wires(side, port, y);
-	} else {
-		y = lines(LEFT, y, side == SIDE_RIGHT ?
-		    translate("Slots",
-		    "The screen to you, the module at the right:") :
-		    translate("Slots",
-		    "The screen to you, the module at the left:"), MUTED);
-		y = draw_module(side, port->drawing, y);
-	}
-	y = lines(LEFT, y, translate("Slots", port->notes), CREAM) + 8;
-	{
-		const int x = panel_text(SMALL, LEFT, y, 100,
-		    translate("Slots", "Now: "), MUTED);
-
-		panel_text(SMALL, x, y, LEFT + WIDE - x, translate("Slots", port->state),
-		    port->works ? MINT : SAND);
-	}
-	return y + LINE + 8;
-}
-
-int
-slot_draw_button(int y)
-{
-	draw_case(240 - CASE / 2, y + 16, 1);
-	centered(SMALL, 240, y + 16 + CASE / 2 - 11,
-	    translate("Slots", "Press"), CREAM);
-	return y + CASE + 36;
+	if (port->drawing == WIRES && show_wires(ui, side, port) == -1)
+		return -1;
+	return eqml_ui_set_int(ui, P(plan), (int)port->drawing) == -1 ||
+	    eqml_ui_set_int(ui, P(portWorks), port->works) == -1 ||
+	    eqml_ui_set(ui, T(portName), translate("Slots", port->name)) == -1 ||
+	    eqml_ui_set(ui, T(portNotes),
+	    translate("Slots", port->notes)) == -1 ||
+	    eqml_ui_set(ui, T(portState),
+	    translate("Slots", port->state)) == -1 ? -1 : 0;
 }

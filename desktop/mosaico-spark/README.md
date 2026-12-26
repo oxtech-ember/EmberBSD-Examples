@@ -90,9 +90,13 @@ on the settings pages. It adds a block at the end and does not change the blocks
 of other networks, thus two saves of one network give two blocks. WPA2 and WPA3
 with a password and open networks work. Enterprise networks do not.
 
-The settings are drawn by the program and not by QML: `settings.c` and `panel.c`
-draw these pages into one picture for `panelPage`. The fonts and the masks of the
-icons are in a second scene, `Kit.qml`.
+**The pages are QML.** `Settings.qml` has the pages, `Slots.qml` those of the
+connectors, and the small files such as `MenuRow.qml` the parts that repeat. All of
+them also run in Qt 6. The values are properties of `Spark.qml`: `settings.c` gives
+them with `eqml_ui_set_int()` and `eqml_ui_set()`, and does what the signals of
+the pages ask for. `slots.c` colors the contacts in `WirePlan.qml` and leads the
+wires. Only the lower part of a conversation is a picture that the program draws
+(`panel.c`).
 
 The host test runs `wifi.c` with a model of `wpa_supplicant`:
 
@@ -177,13 +181,13 @@ the server `rdate_host` in `/etc/rc.conf` when the board gets its address.
 
 The translations use the tools of Qt. The texts in the code are English:
 `translate("Settings", "Volume")` in C, as `QCoreApplication::translate()`, and
-`qsTr()` in `Spark.qml`. `i18n/spark_ru.ts` has the Russian ones. Change
+`qsTr()` in the QML files. `i18n/spark_ru.ts` has the Russian ones. Change
 that file with Qt Linguist or an editor. After a change of a text in the code,
 let `lupdate` find it:
 
 ```sh
 cd desktop/mosaico-spark
-lupdate Spark.qml *.c -locations none -no-obsolete \
+lupdate *.qml *.c -locations none -no-obsolete \
     -source-language en -target-language ru -ts i18n/spark_ru.ts
 ```
 
@@ -231,7 +235,8 @@ The directory `fonts` has the unchanged variable fonts
 [Google Fonts](https://github.com/google/fonts), both with the SIL Open Font
 License. The QML compiler makes the glyphs in the sizes that the program uses, see
 [Fonts](https://github.com/oxtech-ember/EmberBSD-SDK/blob/main/docs/qml.md#fonts). The serif font
-is the voice of Spark; Inter is for facts and controls. The images have the
-color of the background in place of an alpha plane, which halves the memory for
-the pixel processor. Four images of the ring make an endless rotation: after 12
+is the voice of Spark; Inter is for facts and controls. The large images have
+the color of the background in place of an alpha plane, which halves the memory
+for the pixel processor. The icons of the settings have alpha, because a row
+changes its color under the finger. Four images of the ring make an endless rotation: after 12
 degrees the coil of 30 turns looks the same.

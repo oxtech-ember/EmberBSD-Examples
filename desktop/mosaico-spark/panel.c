@@ -7,12 +7,12 @@
 #include <string.h>
 
 #include "mosaico-spark.h"
-#include "mosaico-spark-kit.h"
 #include "panel.h"
+#include "settings.h"
 
 #define SIZE 480
 #define STRIP 40
-#define STRIPS (SIZE / STRIP)
+#define STRIPS ((SIZE - PANEL_TOP) / STRIP)
 #define ICON 28
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define SHEET 640	/* the widest sheet of icons */
@@ -21,26 +21,22 @@ static uint16_t *pixels;
 static uint8_t *icons;	/* 0 to 63 */
 static struct eqml_bitmap strips[STRIPS];
 static unsigned int dirty;	/* a bit for each strip */
-static int clip_top, clip_bottom = SIZE;
+static int clip_top = PANEL_TOP, clip_bottom = SIZE;
 
 static const size_t nodes[STRIPS] = {
 	eqml_spark_node_strip0, eqml_spark_node_strip1, eqml_spark_node_strip2,
-	eqml_spark_node_strip3, eqml_spark_node_strip4, eqml_spark_node_strip5,
-	eqml_spark_node_strip6, eqml_spark_node_strip7, eqml_spark_node_strip8,
-	eqml_spark_node_strip9, eqml_spark_node_strip10,
-	eqml_spark_node_strip11
+	eqml_spark_node_strip3, eqml_spark_node_strip4
 };
 
 /* In the order of enum font. */
-static const size_t fonts[] = { eqml_kit_node_small, eqml_kit_node_bold,
-	eqml_kit_node_title };
+static const size_t fonts[] = { eqml_spark_node_small, eqml_spark_node_bold };
 
 /* The compiler packs the images, so read all icons one time. */
 static int
 open_icons(void)
 {
 	const struct eqml_bitmap *b =
-	    eqml_kit.program->nodes[eqml_kit_node_icons].bitmap;
+	    eqml_spark.program->nodes[eqml_spark_node_icons].bitmap;
 	uint16_t line[SHEET];
 
 	icons = malloc((size_t)b->width * b->height);
@@ -63,7 +59,7 @@ panel_open(void)
 		return 0;
 	if (open_icons() == -1)
 		return -1;
-	pixels = mmap(NULL, SIZE * SIZE * sizeof(*pixels),
+	pixels = mmap(NULL, SIZE * (SIZE - PANEL_TOP) * sizeof(*pixels),
 	    PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	if (pixels == MAP_FAILED) {
 		pixels = NULL;
@@ -75,7 +71,7 @@ panel_open(void)
 		strips[i] = (struct eqml_bitmap){ .width = SIZE,
 		    .height = STRIP, .pixels = pixels + i * STRIP * SIZE,
 		    .pixel_count = STRIP * SIZE };
-	panel_clip(0, SIZE);
+	panel_clip(PANEL_TOP, SIZE);
 	return 0;
 }
 
@@ -88,7 +84,7 @@ panel_close(struct eqml_ui *ui)
 		return;
 	for (i = 0; i < STRIPS; i++)
 		(void)eqml_ui_set_bitmap(ui, nodes[i], NULL);
-	(void)munmap(pixels, SIZE * SIZE * sizeof(*pixels));
+	(void)munmap(pixels, SIZE * (SIZE - PANEL_TOP) * sizeof(*pixels));
 	pixels = NULL;
 	free(icons);
 	icons = NULL;
@@ -114,6 +110,13 @@ panel_blend(uint16_t below, uint16_t color, unsigned int alpha)
 	return (uint16_t)(b | b >> 16);
 }
 
+/* The memory starts with the row PANEL_TOP. */
+static uint16_t *
+row_at(int y)
+{
+	return pixels + (y - PANEL_TOP) * SIZE;
+}
+
 /* Clip a block of rows. Return zero if none is visible. */
 static int
 rows(int *y, int *height, int *skip)
@@ -127,7 +130,8 @@ rows(int *y, int *height, int *skip)
 	*height = end - *y;
 	if (pixels == NULL || *height <= 0)
 		return 0;
-	for (int i = *y / STRIP; i <= (end - 1) / STRIP; i++)
+	for (int i = (*y - PANEL_TOP) / STRIP;
+	    i <= (end - 1 - PANEL_TOP) / STRIP; i++)
 		dirty |= 1U << i;
 	return 1;
 }
@@ -147,7 +151,7 @@ panel_fill(int x, int y, int width, int height, uint16_t color)
 		return;
 	for (; height > 0; height--, y++)
 		for (int i = 0; i < width; i++)
-			pixels[y * SIZE + x + i] = color;
+			row_at(y)[x + i] = color;
 }
 
 /* How much of a pixel is in a corner, from 0 to 63: 4 x 4 samples. */
@@ -184,10 +188,11 @@ panel_round(int x, int y, int width, int height, int radius, uint16_t color)
 			const int ys[2] = { y + j, y + height - 1 - j };
 
 			for (int k = 0; alpha != 0 && k < 2; k++) {
-				uint16_t *row = pixels + ys[k] * SIZE;
+				uint16_t *row;
 
 				if (ys[k] < clip_top || ys[k] >= clip_bottom)
 					continue;
+				row = row_at(ys[k]);
 				row[x + i] = alpha == 63 ? color :
 				    panel_blend(row[x + i], color, alpha);
 				row[x + width - 1 - i] = alpha == 63 ? color :
@@ -202,7 +207,7 @@ void
 panel_icon(enum icon which, int x, int y, uint16_t color)
 {
 	const int width =
-	    eqml_kit.program->nodes[eqml_kit_node_icons].bitmap->width;
+	    eqml_spark.program->nodes[eqml_spark_node_icons].bitmap->width;
 	int height = ICON, skip;
 
 	if (x < 0 || x + ICON > SIZE || !rows(&y, &height, &skip))
@@ -210,7 +215,7 @@ panel_icon(enum icon which, int x, int y, uint16_t color)
 	for (int j = 0; j < height; j++) {
 		const uint8_t *in = icons + (skip + j) * width +
 		    (int)which * ICON;
-		uint16_t *out = pixels + (y + j) * SIZE + x;
+		uint16_t *out = row_at(y + j) + x;
 
 		for (int i = 0; i < ICON; i++)
 			if (in[i] > 1)
@@ -218,45 +223,13 @@ panel_icon(enum icon which, int x, int y, uint16_t color)
 	}
 }
 
-/* Names of networks and cut texts can have wrong bytes. Put a "?" there, because
- * the Runtime refuses the text. */
-static const char *
-readable(const char *utf8)
-{
-	static char copy[2100];
-	size_t from = 0, to = 0;
-	uint32_t code;
-
-	while (utf8[from] != '\0') {
-		const size_t size = eqml_next_letter(utf8 + from, &code);
-
-		if (size == 0)
-			break;
-		from += size;
-	}
-	if (utf8[from] == '\0')
-		return utf8;
-	for (from = 0; utf8[from] != '\0' && to + 4 < sizeof(copy);) {
-		const size_t size = eqml_next_letter(utf8 + from, &code);
-
-		if (size == 0) {
-			copy[to++] = '?';
-			from++;
-		} else {
-			memcpy(copy + to, utf8 + from, size);
-			to += size;
-			from += size;
-		}
-	}
-	copy[to] = '\0';
-	return copy;
-}
-
 static struct eqml_text
 styled(enum font font, int x, int y, const char *text, uint16_t color)
 {
 	const struct eqml_font *f =
-	    eqml_kit.program->nodes[fonts[font]].layout.font;
+	    eqml_spark.program->nodes[fonts[font]].layout.font;
+	/* Names and cut texts can have wrong bytes. */
+	static char copy[2100];
 	static int above[COUNT(fonts)];
 
 	/* A place on a page is that of the highest letter, not of the line. */
@@ -267,7 +240,7 @@ styled(enum font font, int x, int y, const char *text, uint16_t color)
 			    f->glyphs[i].top < above[font])
 				above[font] = f->glyphs[i].top;
 	}
-	return (struct eqml_text){ .prefix = readable(text), .binding = -1, .x = x,
+	return (struct eqml_text){ .prefix = readable(copy, sizeof(copy), text), .binding = -1, .x = x,
 	    .y = y - above[font], .color = color, .pixel_size = 16,
 	    .layout = { .font = f } };
 }
@@ -276,16 +249,18 @@ styled(enum font font, int x, int y, const char *text, uint16_t color)
 static int
 draw(const struct eqml_text *text)
 {
-	const struct eqml_region region = { 0, (uint16_t)clip_top, SIZE,
-	    (uint16_t)(clip_bottom - clip_top) };
+	const struct eqml_region region = { 0, (uint16_t)(clip_top - PANEL_TOP),
+	    SIZE, (uint16_t)(clip_bottom - clip_top) };
+	struct eqml_text inside = *text;
 	struct eqml_text_shape shape;
 	int y = text->y, height, skip;
 
 	if (eqml_text_shape(NULL, NULL, text, &shape) == -1)
 		return y;
 	height = (int)shape.height;
+	inside.y -= PANEL_TOP;
 	if (rows(&y, &height, &skip))
-		(void)eqml_text_draw(text, pixels, SIZE, &region);
+		(void)eqml_text_draw(&inside, pixels, SIZE, &region);
 	return text->y + (int)shape.height;
 }
 
@@ -348,7 +323,7 @@ panel_sign(uint16_t *out, int width, int x, int y, enum icon icon,
     uint16_t color)
 {
 	const struct eqml_bitmap *mask =
-	    eqml_kit.program->nodes[eqml_kit_node_icons].bitmap;
+	    eqml_spark.program->nodes[eqml_spark_node_icons].bitmap;
 	uint16_t line[ICON];
 
 	for (int j = 0; j < ICON; j++) {
@@ -360,15 +335,6 @@ panel_sign(uint16_t *out, int width, int x, int y, enum icon icon,
 			*p = panel_blend(*p, color, line[i] >> 5 & 63);
 		}
 	}
-}
-
-int
-panel_from(struct eqml_ui *ui, int top)
-{
-	for (int i = 0; i < STRIPS; i++)
-		if (eqml_ui_set_visible(ui, nodes[i], i * STRIP >= top) == -1)
-			return -1;
-	return 0;
 }
 
 int

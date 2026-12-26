@@ -63,7 +63,9 @@ program_stop(void)
 
 #ifndef PROGRAM_POINTER
 /* A program can define PROGRAM_POINTER and this function to get each touch
- * first. If it returns 1, the scene and the log do not get the touch. */
+ * first. If it returns 1, the scene and the log do not get the touch. If it
+ * returns 2, only the log does not get it, for example on a page for a
+ * password. */
 static int
 program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 {
@@ -310,10 +312,12 @@ main(int argc, char **argv)
 					    local_x > INT32_MAX ? INT32_MAX : (int32_t)local_x;
 					int32_t y = local_y < INT32_MIN ? INT32_MIN :
 					    local_y > INT32_MAX ? INT32_MAX : (int32_t)local_y;
-					if (program_pointer(events[i].phase, x, y,
-					    events[i].now_ms))
+					const int keep = program_pointer(
+					    events[i].phase, x, y, events[i].now_ms);
+
+					if (keep == 1)
 						continue;
-					if (events[i].phase != EQML_MOVE) {
+					if (keep == 0 && events[i].phase != EQML_MOVE) {
 						(void)fprintf(stdout,
 						    "pointer %s x=%ld y=%ld button=0x%08lx\n",
 						    phase_name(events[i].phase),

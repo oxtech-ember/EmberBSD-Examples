@@ -44,10 +44,6 @@
         <translation>Не подключён</translation>
     </message>
     <message>
-        <source>Camera %s · microphone %s</source>
-        <translation>Камера %s · микрофон %s</translation>
-    </message>
-    <message>
         <source>on</source>
         <comment>camera</comment>
         <translation>видит</translation>
@@ -71,14 +67,6 @@
         <source>Eyes and ears</source>
         <comment>title</comment>
         <translation>Глаза и уши</translation>
-    </message>
-    <message>
-        <source>Answers aloud · humor %d %%</source>
-        <translation>Отвечает вслух · юмор %d %%</translation>
-    </message>
-    <message>
-        <source>Answers in text · humor %d %%</source>
-        <translation>Отвечает текстом · юмор %d %%</translation>
     </message>
     <message>
         <source>Voice and character</source>
@@ -115,10 +103,6 @@
         <source>Screen</source>
         <comment>title</comment>
         <translation>Экран</translation>
-    </message>
-    <message>
-        <source>Battery %d %%%s</source>
-        <translation>Батарея %d %%%s</translation>
     </message>
     <message>
         <source>, charging</source>
@@ -222,6 +206,26 @@ I go back to the last network.</source>
 and join it after a restart?</source>
         <translation>Я в сети. Запомнить её, чтобы подключаться
 самому после перезагрузки?</translation>
+    </message>
+    <message>
+        <source>Camera %1 · microphone %2</source>
+        <translation>Камера %1 · микрофон %2</translation>
+    </message>
+    <message>
+        <source>Answers aloud · humor %1 %</source>
+        <translation>Отвечает вслух · юмор %1 %</translation>
+    </message>
+    <message>
+        <source>Answers in text · humor %1 %</source>
+        <translation>Отвечает текстом · юмор %1 %</translation>
+    </message>
+    <message>
+        <source>Battery %1 %, charging</source>
+        <translation>Батарея %1 %, заряжается</translation>
+    </message>
+    <message>
+        <source>Battery %1 %</source>
+        <translation>Батарея %1 %</translation>
     </message>
     <message>
         <source>No</source>
@@ -474,46 +478,6 @@ During an answer: a new question.</source>
         <translation>Нажми и говори. Ещё раз — отправить.
 Во время ответа — новый вопрос.</translation>
     </message>
-    <message>
-        <source>Left slot</source>
-        <comment>title</comment>
-        <translation>Левый разъём</translation>
-    </message>
-    <message>
-        <source>Right slot</source>
-        <comment>title</comment>
-        <translation>Правый разъём</translation>
-    </message>
-    <message>
-        <source>I see the camera module</source>
-        <translation>Вижу модуль камеры</translation>
-    </message>
-    <message>
-        <source>I see a module</source>
-        <translation>Вижу модуль</translation>
-    </message>
-    <message>
-        <source>I do not know this one</source>
-        <translation>Кто это, я не знаю</translation>
-    </message>
-    <message>
-        <source>What shall we connect?</source>
-        <translation>Что подключим?</translation>
-    </message>
-    <message>
-        <source>Free the slot</source>
-        <translation>Освободить разъём</translation>
-    </message>
-    <message>
-        <source>Connected</source>
-        <translation>Подключил</translation>
-    </message>
-    <message>
-        <source>It comes to the main page, at its side.
-Hold its icon there to free the slot.</source>
-        <translation>Появится на главной, у своего края.
-Удержи значок там, чтобы освободить разъём.</translation>
-    </message>
 </context>
 <context>
     <name>Slots</name>
@@ -764,6 +728,32 @@ do not connect a supply to them.</source>
         <translation>спина</translation>
     </message>
     <message>
+        <source>Left slot</source>
+        <comment>title</comment>
+        <translation>Левый разъём</translation>
+    </message>
+    <message>
+        <source>Right slot</source>
+        <comment>title</comment>
+        <translation>Правый разъём</translation>
+    </message>
+    <message>
+        <source>I see the camera module</source>
+        <translation>Вижу модуль камеры</translation>
+    </message>
+    <message>
+        <source>I see a module</source>
+        <translation>Вижу модуль</translation>
+    </message>
+    <message>
+        <source>I do not know this one</source>
+        <translation>Кто это, я не знаю</translation>
+    </message>
+    <message>
+        <source>What shall we connect?</source>
+        <translation>Что подключим?</translation>
+    </message>
+    <message>
         <source>Do not unplug a live camera</source>
         <translation>На ходу не вынимай</translation>
     </message>
@@ -810,6 +800,20 @@ with the orange button on top:</source>
     <message>
         <source>Now: </source>
         <translation>Сейчас: </translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Подключил</translation>
+    </message>
+    <message>
+        <source>Free the slot</source>
+        <translation>Освободить разъём</translation>
+    </message>
+    <message>
+        <source>It comes to the main page, at its side.
+Hold its icon there to free the slot.</source>
+        <translation>Появится на главной, у своего края.
+Удержи значок там, чтобы освободить разъём.</translation>
     </message>
     <message>
         <source>Press</source>

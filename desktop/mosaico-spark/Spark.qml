@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2026 EmberBSD contributors.
-// Spark, a companion for the board. spark.c moves between the pages. make-art.py writes this file from Spark.qml.in.
+// Spark, a companion for the board. spark.c moves between the pages, and settings.c gives the values of the properties. make-art.py writes this file from Spark.qml.in.
 import QtQuick
 
 Rectangle {
@@ -8,6 +8,83 @@ Rectangle {
     width: 480; height: 480; color: "#141b1d"
     FontLoader { id: inter; source: "fonts/Inter.ttf" }
     FontLoader { id: serif; source: "fonts/SourceSerif4.ttf" }
+    readonly property color background: "#141b1d"
+    readonly property color card: "#222c2f"
+    readonly property color cardOn: "#344245"
+    readonly property color orange: "#ff9560"
+    readonly property color cream: "#f8f3e8"
+    readonly property color muted: "#9aa8a6"
+    readonly property color mint: "#a8f0b8"
+    readonly property color sand: "#ffd27a"
+    readonly property color ink: "#1d1512"
+
+    // The page of the settings, or 0 for another part of the program.
+    property int page: 0
+    readonly property int pageMenu: 1
+    readonly property int pageWifi: 2
+    readonly property int pagePassword: 3
+    readonly property int pageJoin: 4
+    readonly property int pageVoice: 5
+    readonly property int pageSenses: 6
+    readonly property int pageButton: 7
+    readonly property int pageMind: 8
+    readonly property int pageLanguage: 9
+    readonly property int pageScreen: 10
+    readonly property int pageDevice: 11
+    readonly property int pageSlot: 12
+    readonly property int pagePort: 13
+    // The progress of a new connection.
+    property int joinState: 0
+    readonly property int joined: 2
+    readonly property int refused: 3
+    readonly property int saved: 4
+    readonly property int notSaved: 5
+
+    property bool wifiAvailable: false
+    property bool wifiConnected: false
+    property bool wifiScanning: false
+    property string wifiName
+    property string wifiAddress
+    property int networkCount: 0
+    property string networkName
+    property string password
+    property bool enough: false
+    property bool reveal: false
+    property bool shift: false
+    property bool symbols: false
+    property bool camera: true
+    property bool microphone: true
+    property bool askOutside: true
+    property bool aloud: true
+    property int volume: 0
+    property int humor: 0
+    property int buttonJob: 0
+    property int language: 0
+    property bool canDim: true
+    property int brightness: 100
+    property int sleep: 0
+    property bool ready: false
+    property bool clockSet: false
+    property string model
+    property string server
+    property string version
+    property string uptime
+    property int battery: -1
+    property bool charging: false
+    property string batteryState
+    // The slots.
+    property int side: 0
+    property int module: 0
+    property string moduleName
+    property int portCount: 0
+    property int plan: 0
+    property string portName
+    property string portDevice
+    property string portNotes
+    property string portState
+    property bool portWorks: false
+    property bool portUsed: false
+
     signal talk()
     signal tapLeft()
     signal tapRight()
@@ -19,6 +96,24 @@ Rectangle {
     signal use()
     signal poke()
     signal settings()
+    // From the pages of the settings.
+    signal openPage(int number)
+    signal back()
+    signal scan()
+    signal touchNetwork(int row)
+    signal chooseNetwork()
+    signal type(int letter)
+    signal erase()
+    signal revealPassword()
+    signal join()
+    signal answer(bool yes)
+    signal toggle(int what)
+    signal slide(int what, int to)
+    signal slid(int what)
+    signal choose(int what, int which)
+    signal restart()
+    signal showPort(int row)
+    signal attach()
 
     // The ring is Spark: it listens, looks and works, always at one place.
     Item { id: stage; x: 0; y: 0; width: 480; height: 480
@@ -195,19 +290,32 @@ Rectangle {
         }
     }
 
-    // The settings: panel.c puts its own pixels into these strips.
-    Item { id: panelPage; x: 0; y: 0; width: 480; height: 480; visible: false
+    Settings { id: pages; visible: app.page != 0 && app.page < app.pageSlot }
+    Slots { id: slotPages; visible: app.page >= app.pageSlot }
+
+    // The lower part of a conversation: panel.c puts its own pixels there.
+    Item { id: panelPage; x: 0; y: 280; width: 480; height: 200; visible: false
         Image { id: strip0; x: 0; y: 0; source: "art/strip.png" }
         Image { id: strip1; x: 0; y: 40; source: "art/strip.png" }
         Image { id: strip2; x: 0; y: 80; source: "art/strip.png" }
         Image { id: strip3; x: 0; y: 120; source: "art/strip.png" }
         Image { id: strip4; x: 0; y: 160; source: "art/strip.png" }
-        Image { id: strip5; x: 0; y: 200; source: "art/strip.png" }
-        Image { id: strip6; x: 0; y: 240; source: "art/strip.png" }
-        Image { id: strip7; x: 0; y: 280; source: "art/strip.png" }
-        Image { id: strip8; x: 0; y: 320; source: "art/strip.png" }
-        Image { id: strip9; x: 0; y: 360; source: "art/strip.png" }
-        Image { id: strip10; x: 0; y: 400; source: "art/strip.png" }
-        Image { id: strip11; x: 0; y: 440; source: "art/strip.png" }
+    }
+
+    // Nobody sees this. The program takes the fonts and the images from here.
+    Item { id: kit; visible: false
+        SmallText { id: small; text: "" }
+        BoldText { id: bold; text: "" }
+        Image { id: icons; source: "kit/icons.png" }
+        Image { id: signalStrong; source: "art/icon-wifi-mint.png" }
+        Image { id: signalGood; source: "art/icon-wifi-cream.png" }
+        Image { id: signalWeak; source: "art/icon-wifi-muted.png" }
+        Image { id: portCamera; source: "art/icon-camera-orange.png" }
+        Image { id: portChip; source: "art/icon-chip-orange.png" }
+        Image { id: portPlug; source: "art/icon-plug-orange.png" }
+        Image { id: portButton; source: "art/icon-button-orange.png" }
+        Image { id: portMind; source: "art/icon-mind-orange.png" }
+        Image { id: portSpeaker; source: "art/icon-speaker-orange.png" }
+        Image { id: portBattery; source: "art/icon-battery-orange.png" }
     }
 }

@@ -16,8 +16,6 @@
 enum mood { MOOD_LISTENS, MOOD_THINKS, MOOD_SPEAKS, MOOD_WAITS, MOOD_HAPPY,
 	MOOD_SAD, MOOD_CALM };
 
-#define TALK_TOP 280		/* the first row of the page */
-
 /* Report whether the program, its configuration and a key are there. */
 int talk_ready(void);
 /* The name of the model and its server, for the user. */

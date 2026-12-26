@@ -808,7 +808,7 @@ draw_answer(void)
 	if (t.height > room)
 		panel_round(468, ANSWER_TOP + (room - 30) * t.scroll /
 		    (t.height - room), 4, 30, 2, CARD_ON);
-	panel_clip(TALK_TOP, 480);
+	panel_clip(PANEL_TOP, 480);
 	if (t.speaking)
 		button(LEFT, 268, translate("Talk", "Stop"), QUIET, 1);
 	else
@@ -954,8 +954,8 @@ talk_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		return 0;
 	t.drawing = 0;
 	t.zone_count = 0;
-	panel_clip(TALK_TOP, 480);
-	panel_fill(0, TALK_TOP, 480, 480 - TALK_TOP, BG);
+	panel_clip(PANEL_TOP, 480);
+	panel_fill(0, PANEL_TOP, 480, 480 - PANEL_TOP, BG);
 	pages[t.state]();
 	return panel_show(ui) == -1 ? -1 : 1;
 }

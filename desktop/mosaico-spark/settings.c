@@ -2,8 +2,8 @@
 /* Copyright (c) 2026 EmberBSD contributors. */
 
 /*
- * The settings of Spark. Each page is one function that draws the page and
- * adds its touch areas. After a change the page is drawn again.
+ * The settings of Spark. The pages are in Settings.qml and Slots.qml. This file
+ * gives the values to their properties and does what their signals ask for.
  */
 
 #include <stdio.h>
@@ -11,9 +11,9 @@
 #include <string.h>
 
 #include "device.h"
+#include "mosaico-spark.h"
 #include "mosaico-spark-ts.h"
 #include "translate.h"
-#include "panel.h"
 #include "settings.h"
 #include "talk.h"
 #include "wifi.h"
@@ -22,25 +22,19 @@
 #define SETTINGS_FILE "/var/db/spark-ui.conf"
 #endif
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define LEFT 28
-#define WIDE 424
-#define HEAD 84			/* rows above the list */
-#define END 480
 #define NEVER UINT64_MAX
-#define SLIP 24			/* a finger moves so much in a touch: 2 mm */
+#define N(name) eqml_spark_node_##name
+#define P(name) eqml_spark_property_##name
+#define T(name) eqml_spark_text_##name
+#define ROWS eqml_spark_count_pages_networks
 
-enum page { MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, BUTTON, MIND, LANGUAGE,
-	SCREEN, DEVICE, SLOT, PORT };
-enum action { NONE, BACK, OPEN, NETWORK, KEY, SHIFT, SYMBOLS, ERASE, SPACE,
-	REVEAL, ENTER, TOGGLE, SLIDE, CHOOSE, REMEMBER, AGAIN, RESTART, CONNECT, ATTACH,
-	NOTHING };
-
-struct zone {
-	int x, y, width, height;
-	enum action action;
-	int value;
-	int *target;
-};
+/* The numbers of the pages and of joinState in Spark.qml. */
+enum page { CLOSED, MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, BUTTON, MIND,
+	LANGUAGE, SCREEN, DEVICE, SLOT, PORT };
+enum { SAVED = WIFI_REFUSED + 1, NOT_SAVED };
+/* Settings.qml counts on these numbers. */
+_Static_assert(WIFI_JOINING == 1 && WIFI_JOINED == 2 && WIFI_REFUSED == 3 &&
+    ROWS == WIFI_NETWORKS, "Spark.qml has other numbers");
 
 struct settings settings = { .camera = 1, .microphone = 1, .ask_outside = 1,
     .aloud = 1, .volume = 67, .humor = 40, .brightness = 100, .sleep = 2,
@@ -62,43 +56,34 @@ static const struct {
 	{ "sleep", &settings.sleep, 3 },
 	{ "language", &settings.language, LANGUAGE_COUNT - 1 }
 };
-/* Each name is in its own language, so that everyone finds it. */
-static const struct {
-	const char *code, *name;
-} languages[LANGUAGE_COUNT] = {
-	[LANGUAGE_RU] = { "ru", "Русский" }, [LANGUAGE_EN] = { "en", "English" }
+static const char *const languages[LANGUAGE_COUNT] = {
+	[LANGUAGE_RU] = "ru", [LANGUAGE_EN] = "en"
 };
 static const uint64_t sleep_ms[] = { 60000, 300000, 900000, 0 };
 
 static struct {
 	enum page page;
-	struct zone zones[64];
-	size_t zone_count;
-	int pressed;		/* a zone, or -1 */
-	/* A redraw can move the zones under the finger, so keep these. */
-	struct zone down;
-	struct wifi_network down_network;
-	int touched, down_y, last_y, moved, drawing;
-	int scroll, height;	/* of the list */
-	int speed;		/* of the list, in 1/16 pixels per step */
-	uint64_t moved_at, glide_at, redraw_at, restart_at;
-	struct wifi_network network;
+	uint64_t now, redraw_at;
+	int changed;		/* the properties are old */
+	/* The networks on the screen, without the current one. */
+	struct wifi_network rows[ROWS];
+	int row_count;
+	struct wifi_network touched, network;
 	char password[WIFI_PASSWORD + 1];
-	int shift, symbols, reveal;
+	int reveal;
 	struct power power;
 	int no_brightness, remembered, ready;
 	enum side side;		/* of the pages about a connector */
 	int port;
 	enum module module;
 	char module_name[33];
-	int leave;
-} s = { .pressed = -1, .glide_at = NEVER, .redraw_at = NEVER,
-    .restart_at = NEVER };
+	int leave, failed;
+} s = { .redraw_at = NEVER };
 
 const char *
 settings_language(void)
 {
-	return languages[settings.language].code;
+	return languages[settings.language];
 }
 
 static void
@@ -185,686 +170,268 @@ settings_sleep_ms(void)
 	return s.no_brightness ? 0 : sleep_ms[settings.sleep];
 }
 
-/* Add a touch area. Return nonzero while a finger is on it. */
-static int
-zone(int x, int y, int width, int height, enum action action, int value,
-    int *target)
+/* These fail only without memory or for a wrong number, and then the program
+ * stops. */
+static void
+number(struct eqml_ui *ui, size_t property, int value)
 {
-	const size_t i = s.zone_count;
-
-	if (i == COUNT(s.zones))
-		return 0;
-	s.zones[s.zone_count++] = (struct zone){ x, y, width, height, action,
-	    value, target };
-	return s.pressed == (int)i && !s.moved;
+	if (eqml_ui_set_int(ui, property, value) == -1)
+		s.failed = 1;
 }
 
 static void
-head(enum font font, const char *title)
+words(struct eqml_ui *ui, size_t slot, const char *text)
 {
-	panel_clip(0, HEAD);
-	panel_fill(0, 0, 480, HEAD, BG);
-	if (zone(0, 0, 84, HEAD, BACK, 0, NULL))
-		panel_round(16, 14, 56, 56, 18, CARD_ON);
-	panel_icon(ICON_BACK, 30, 28, CREAM);
-	/* The large font has only the letters of the titles. */
-	panel_text(font, 92, font == BOLD ? 31 : 28, 360, title, CREAM);
+	char part[EQML_STRING_CAP];
+
+	(void)readable(part, sizeof(part), text);
+	if (eqml_ui_set(ui, slot, part) == -1)
+		s.failed = 1;
+	/* It can be the password. */
+	explicit_memset(part, 0, sizeof(part));
 }
 
-/* A page with a list starts and ends with these. */
-static int
-begin(const char *title)
+const char *
+readable(char *copy, size_t size, const char *utf8)
 {
-	head(TITLE_FONT, title);
-	panel_clip(HEAD, END);
-	panel_fill(0, HEAD, 480, END - HEAD, BG);
-	return HEAD + 4 - s.scroll;
-}
+	size_t to = 0;
+	uint32_t code;
 
-static void
-end(int y)
-{
-	s.height = y + s.scroll - HEAD + 12;
-	/* The scroll bar shows that there is more. */
-	if (s.height > END - HEAD) {
-		const int all = END - HEAD - 16;
-		const int size = all * (END - HEAD) / s.height;
+	while (*utf8 != '\0' && to + 5 <= size) {
+		const size_t length = eqml_next_letter(utf8, &code);
 
-		panel_round(468, HEAD + 8 + (all - size) * s.scroll /
-		    (s.height - (END - HEAD)), 4, size, 2, CARD_ON);
+		if (length == 0) {
+			copy[to++] = '?';
+			utf8++;
+			continue;
+		}
+		memcpy(copy + to, utf8, length);
+		to += length;
+		utf8 += length;
 	}
+	copy[to] = '\0';
+	return copy;
+}
+
+static const struct eqml_bitmap *
+image(size_t node)
+{
+	return eqml_spark.program->nodes[node].bitmap;
 }
 
 static void
-note(int *y, const char *text)
-{
-	*y = panel_lines(LEFT, *y, WIDE + 12, 26, 0, EQML_ALIGN_LEFT, text,
-	    MUTED) + 8;
-}
-
-static void
-middle(int *y, const char *text)
-{
-	*y = panel_lines(LEFT, *y, WIDE, 28, 0, EQML_ALIGN_HCENTER, text, MUTED);
-}
-
-static void
-menu_row(int *y, enum icon icon, const char *title, const char *value,
-    enum page page)
-{
-	const int on = zone(LEFT, *y - 5, WIDE, 86, OPEN, page, NULL);
-
-	panel_round(LEFT, *y, WIDE, 76, 18, on ? CARD_ON : CARD);
-	panel_icon(icon, 46, *y + 24, ORANGE);
-	panel_text(BOLD, 92, *y + 14, 310, title, CREAM);
-	panel_text(SMALL, 92, *y + 42, 310, value, MUTED);
-	panel_icon(ICON_NEXT, 412, *y + 24, MUTED);
-	*y += 86;
-}
-
-static void
-toggle(int *y, const char *title, const char *value, int *target)
-{
-	const int on = *target;
-
-	(void)zone(LEFT, *y - 5, WIDE, 86, TOGGLE, 0, target);
-	panel_round(LEFT, *y, WIDE, 76, 18, CARD);
-	panel_text(BOLD, 48, *y + 14, 310, title, CREAM);
-	panel_text(SMALL, 48, *y + 42, 310, value, MUTED);
-	panel_round(376, *y + 22, 58, 32, 16, on ? MINT : CARD_ON);
-	panel_round(on ? 405 : 379, *y + 25, 26, 26, 13, on ? INK : MUTED);
-	*y += 86;
-}
-
-static void
-slider(int *y, const char *title, int *target, int least)
-{
-	const int length = 384, value = *target;
-	char text[8];
-
-	/* The area starts at the scale, so that a touch gives the value. */
-	(void)zone(48, *y + 40, length, 50, SLIDE, least, target);
-	panel_round(LEFT, *y, WIDE, 94, 18, CARD);
-	panel_text(BOLD, 48, *y + 14, 290, title, CREAM);
-	(void)snprintf(text, sizeof(text), "%d %%", value);
-	panel_text(BOLD, 432 - panel_text_width(BOLD, text), *y + 14, 80, text,
-	    MUTED);
-	panel_round(48, *y + 60, length, 8, 4, CARD_ON);
-	if (value * length / 100 >= 8)
-		panel_round(48, *y + 60, value * length / 100, 8, 4, ORANGE);
-	panel_round(48 + value * (length - 28) / 100, *y + 50, 28, 28, 14,
-	    CREAM);
-	*y += 104;
-}
-
-/* One of several answers to a question. */
-static void
-choice(int *y, const char *title, const char *const *names, int count,
-    int *target)
-{
-	const int width = 384 / count;
-
-	panel_round(LEFT, *y, WIDE, 98, 18, CARD);
-	panel_text(BOLD, 48, *y + 14, 384, title, CREAM);
-	panel_round(48, *y + 46, 384, 40, 14, BG);
-	for (int i = 0; i < count; i++) {
-		const int x = 48 + i * width;
-
-		(void)zone(x, *y + 40, width, 54, CHOOSE, i, target);
-		if (*target == i)
-			panel_round(x + 3, *y + 49, width - 6, 34, 12, ORANGE);
-		panel_text(SMALL, x + (width - panel_text_width(SMALL,
-		    names[i])) / 2, *y + 56, width, names[i],
-		    *target == i ? INK : MUTED);
-	}
-	*y += 108;
-}
-
-static void
-fact(int *y, const char *title, const char *value)
-{
-	panel_text(SMALL, 48, *y + 6, 180, title, MUTED);
-	panel_text(SMALL, 432 - panel_text_width(SMALL, value), *y + 6, 260,
-	    value, CREAM);
-	panel_fill(48, *y + 38, 384, 1, CARD_ON);
-	*y += 44;
-}
-
-static void
-button(int x, int y, int width, const char *label, enum action action,
-    int strong)
-{
-	const int on = zone(x, y, width, 60, action, 0, NULL);
-
-	panel_round(x, y, width, 60, 18, strong ? (on ? CREAM : ORANGE) :
-	    on ? CARD_ON : CARD);
-	panel_text(BOLD, x + (width - panel_text_width(BOLD, label)) / 2, y + 17,
-	    width, label, strong ? INK : CREAM);
-}
-
-static void
-draw_menu(void)
-{
-	static const char *const times[] =
-	    { QT_TRANSLATE_NOOP("Settings", "Dark after a minute"),
-	    QT_TRANSLATE_NOOP("Settings", "Dark after 5 minutes"),
-	    QT_TRANSLATE_NOOP("Settings", "Dark after 15 minutes"),
-	    QT_TRANSLATE_NOOP("Settings", "Always on") };
-	char text[96];
-	int y = begin(translate("Settings", "Settings", "title"));
-
-	menu_row(&y, ICON_WIFI, "Wi-Fi", !wifi.available ?
-	    translate("Settings", "The radio does not answer") :
-	    wifi.connected ? wifi.name : translate("Settings", "Not connected"),
-	    WIFI);
-	(void)snprintf(text, sizeof(text),
-	    translate("Settings", "Camera %s · microphone %s"),
-	    settings.camera ? translate("Settings", "on", "camera") :
-	    translate("Settings", "off", "camera"),
-	    settings.microphone ? translate("Settings", "on", "microphone") :
-	    translate("Settings", "off", "microphone"));
-	menu_row(&y, ICON_EYE, translate("Settings", "Eyes and ears", "title"),
-	    text, SENSES);
-	(void)snprintf(text, sizeof(text), settings.aloud ?
-	    translate("Settings", "Answers aloud · humor %d %%") :
-	    translate("Settings", "Answers in text · humor %d %%"),
-	    settings.humor);
-	menu_row(&y, ICON_SPEAKER,
-	    translate("Settings", "Voice and character", "title"), text, VOICE);
-	menu_row(&y, ICON_BUTTON,
-	    translate("Settings", "Orange button", "title"), settings.button ?
-	    translate("Settings", "Takes a photo") :
-	    translate("Settings", "Listens to a question"), BUTTON);
-	talk_model(text, sizeof(text));
-	menu_row(&y, ICON_MIND, translate("Settings", "Mind", "title"),
-	    !s.ready ? translate("Settings", "It needs a key for the model") :
-	    text, MIND);
-	menu_row(&y, ICON_GLOBE, translate("Settings", "Language"),
-	    languages[settings.language].name, LANGUAGE);
-	menu_row(&y, ICON_SUN, translate("Settings", "Screen", "title"),
-	    translate("Settings",
-	    times[settings.sleep]), SCREEN);
-	if (s.power.percent >= 0)
-		(void)snprintf(text, sizeof(text),
-		    translate("Settings", "Battery %d %%%s"),
-		    s.power.percent, s.power.milliamps > 0 ?
-		    translate("Settings", ", charging") : "");
-	menu_row(&y, ICON_BATTERY, translate("Settings", "Device", "title"),
-	    s.power.percent >= 0 ? text :
-	    translate("Settings", "Version and battery"), DEVICE);
-	end(y);
-}
-
-static uint16_t
-signal_color(int signal)
-{
-	return signal > -67 ? MINT : signal > -78 ? CREAM : MUTED;
-}
-
-static void
-draw_wifi(void)
+show_networks(struct eqml_ui *ui)
 {
 	char name[33];
-	int y = begin(translate("Settings", "Wi-Fi", "title"));
 
-	if (wifi.connected) {
-		panel_round(LEFT, y, WIDE, 76, 18, CARD);
-		panel_icon(ICON_CHECK, 46, y + 24, MINT);
-		panel_text(BOLD, 92, y + 14, 340, wifi.name, CREAM);
-		panel_text(SMALL, 92, y + 42, 340, wifi.address[0] != '\0' ?
-		    wifi.address :
-		    translate("Settings", "Waiting for an address"), MUTED);
-		y += 90;
-	}
-	panel_text(SMALL, LEFT, y + 4, WIDE, !wifi.available ?
-	    translate("Settings", "wpa_supplicant does not answer") :
-	    wifi.scanning ? translate("Settings", "Looking for networks…") :
-	    wifi.count == 0 ? translate("Settings", "No networks here") :
-	    translate("Settings", "Near you"), MUTED);
-	if (!wifi.scanning && zone(320, y - 10, 160, 48, AGAIN, 0, NULL))
-		panel_round(330, y - 6, 130, 36, 14, CARD_ON);
-	if (!wifi.scanning)
-		panel_text(SMALL, 452 - panel_text_width(SMALL,
-		    translate("Settings", "Refresh")),
-		    y + 4, 120, translate("Settings", "Refresh"), ORANGE);
-	y += 38;
-	for (size_t i = 0; i < wifi.count; i++) {
+	s.row_count = 0;
+	for (size_t i = 0; i < wifi.count && s.row_count < ROWS; i++) {
 		const struct wifi_network *n = &wifi.networks[i];
+		const size_t at = (size_t)s.row_count *
+		    eqml_spark_step_pages_networks;
 		const int known = n->security != WIFI_OTHER;
-		int on;
 
 		wifi_label(n, name);
 		if (wifi.connected && strcmp(name, wifi.name) == 0)
 			continue;
-		on = zone(LEFT, y - 4, WIDE, 68, known ? NETWORK : NOTHING,
-		    (int)i, NULL);
-		panel_round(LEFT, y, WIDE, 60, 16, on ? CARD_ON : CARD);
-		panel_icon(ICON_WIFI, 46, y + 15, signal_color(n->signal));
-		panel_text(BOLD, 92, y + 16, known ? 290 : 180, name,
-		    known ? CREAM : MUTED);
-		if (!known)
-			panel_text(SMALL, 330, y + 19, 100,
-			    translate("Settings", "not for me"), MUTED);
-		else if (n->security != WIFI_OPEN)
-			panel_icon(ICON_LOCK, 408, y + 16, MUTED);
-		y += 68;
+		words(ui, T(pages_networks_item_name) + (size_t)s.row_count *
+		    eqml_spark_text_step_pages_networks, name);
+		if (eqml_ui_set_color(ui, N(pages_networks_item_name) + at,
+		    known ? CREAM : MUTED) == -1 ||
+		    eqml_ui_set_bitmap(ui, N(pages_networks_item_strength) + at,
+		    image(n->signal > -67 ? N(signalStrong) :
+		    n->signal > -78 ? N(signalGood) : N(signalWeak))) == -1 ||
+		    eqml_ui_set_visible(ui, N(pages_networks_item_strange) + at,
+		    !known) == -1 ||
+		    eqml_ui_set_visible(ui, N(pages_networks_item_lock) + at,
+		    known && n->security != WIFI_OPEN) == -1 ||
+		    eqml_ui_set_visible(ui, N(pages_networks_item_area) + at,
+		    known) == -1)
+			s.failed = 1;
+		s.rows[s.row_count++] = *n;
 	}
-	end(y);
+	number(ui, P(networkCount), s.row_count);
 }
 
+/* Show the end of a long password: there the user writes. */
 static void
-draw_password(void)
+show_password(struct eqml_ui *ui)
 {
-	static const char *const letters[] = { "1234567890", "qwertyuiop",
-	    "asdfghjkl", "zxcvbnm" };
-	static const char *const signs[] = { "!@#$%^&*()", "-_=+[]{}\\|",
-	    ";:'\",.<>?", "/`~" };
-	const char *const *keys = s.symbols ? signs : letters;
-	char text[WIFI_PASSWORD * 3 + 1] = "", name[33], label[2] = "";
+	char text[WIFI_PASSWORD * 3 + 1] = "";
+	struct eqml_text label = { .prefix = text, .binding = -1,
+	    .pixel_size = 21, .layout.font =
+	    eqml_spark.program->nodes[N(pages_password)].layout.font };
+	struct eqml_text_shape shape = { .width = 0 };
 	const size_t length = strlen(s.password);
-	const int enough = length >= 8;
-	int width, from;
 
-	wifi_label(&s.network, name);
-	head(BOLD, name);
-	panel_clip(HEAD, END);
-	panel_fill(0, HEAD, 480, END - HEAD, BG);
-	/* Show the end of a long password: there the user writes. */
-	panel_round(LEFT, 92, 262, 56, 16, CARD);
-	for (from = 0;; from++) {
-		text[0] = '\0';
-		for (size_t i = (size_t)from; i < length; i++)
-			(void)snprintf(text + strlen(text), 4, "%s",
-			    s.reveal ? (char[]){ s.password[i], '\0' } : "•");
-		width = panel_text_width(BOLD, text);
-		if (width <= 190)
+	for (size_t from = 0; from <= length; from++) {
+		size_t to = 0;
+
+		for (size_t i = from; i < length; i++) {
+			if (s.reveal) {
+				text[to++] = s.password[i];
+			} else {
+				memcpy(text + to, "•", 3);
+				to += 3;
+			}
+		}
+		text[to] = '\0';
+		if (eqml_text_shape(NULL, NULL, &label, &shape) == -1 ||
+		    shape.width <= 190)
 			break;
 	}
-	if (length == 0)
-		panel_text(SMALL, 56, 109, 190,
-		    translate("Settings", "Password"), MUTED);
-	panel_fill(panel_text(BOLD, 46, 107, 200, text, CREAM) + 2, 106, 2, 28,
-	    ORANGE);
+	words(ui, T(password), text);
 	explicit_memset(text, 0, sizeof(text));
-	if (zone(238, 88, 56, 64, REVEAL, 0, NULL))
-		panel_round(244, 96, 44, 48, 14, CARD_ON);
-	panel_icon(s.reveal ? ICON_EYE : ICON_EYE_OFF, 252, 106, MUTED);
-	{
-		const int on = zone(302, 88, 150, 64, enough ? ENTER : NOTHING, 0,
-		    NULL);
-
-		panel_round(302, 92, 150, 56, 16, !enough ? CARD :
-		    on ? CREAM : ORANGE);
-		panel_text(BOLD, 302 + (150 - panel_text_width(BOLD,
-		    translate("Settings", "Join"))) /
-		    2, 107, 150, translate("Settings", "Join"), enough ? INK :
-		    MUTED);
-	}
-	panel_text(SMALL, LEFT, 162, WIDE, enough ?
-	    translate("Settings", "The password stays on this device.") :
-	    translate("Settings", "At least 8 characters."), MUTED);
-	for (int row = 0; row < 4; row++) {
-		const int count = (int)strlen(keys[row]), y = 192 + row * 58;
-		const int x = (480 - count * 47) / 2;
-
-		for (int i = 0; i < count; i++) {
-			int c = (unsigned char)keys[row][i], on;
-
-			if (s.shift && c >= 'a' && c <= 'z')
-				c -= 'a' - 'A';
-			on = zone(x + i * 47, y - 3, 47, 58, KEY, c, NULL);
-			panel_round(x + i * 47 + 2, y, 43, 52, 10,
-			    on ? ORANGE : CARD);
-			label[0] = (char)c;
-			panel_text(BOLD, x + i * 47 + 2 + (43 -
-			    panel_text_width(BOLD, label)) / 2, y + 13, 43,
-			    label, on ? INK : CREAM);
-		}
-	}
-	if (!s.symbols) {
-		const int on = zone(4, 363, 66, 58, SHIFT, 0, NULL);
-
-		panel_round(6, 366, 62, 52, 10, on || s.shift ? CREAM : CARD);
-		panel_icon(ICON_SHIFT, 23, 378, on || s.shift ? INK : CREAM);
-	}
-	panel_round(412, 366, 62, 52, 10, zone(410, 363, 70, 58, ERASE, 0,
-	    NULL) ? CARD_ON : CARD);
-	panel_icon(ICON_ERASE, 429, 378, CREAM);
-	panel_round(6, 424, 110, 50, 10, zone(0, 421, 118, 59, SYMBOLS, 0,
-	    NULL) ? CARD_ON : CARD);
-	panel_text(BOLD, 61 - panel_text_width(BOLD, s.symbols ? "abc" :
-	    "#+=") / 2, 436, 100, s.symbols ? "abc" : "#+=", CREAM);
-	panel_round(122, 424, 352, 50, 10, zone(120, 421, 360, 59, SPACE, 0,
-	    NULL) ? CARD_ON : CARD);
-	panel_text(SMALL, 298 - panel_text_width(SMALL,
-	    translate("Settings", "space")) / 2, 438, 200,
-	    translate("Settings", "space"), MUTED);
+	number(ui, P(enough), length >= 8);
+	number(ui, P(reveal), s.reveal);
 }
 
 static void
-draw_join(void)
-{
-	char name[33];
-	int y = 250;
-
-	wifi_label(&s.network, name);
-	head(TITLE_FONT, translate("Settings", "Connection", "title"));
-	panel_clip(HEAD, END);
-	panel_fill(0, HEAD, 480, END - HEAD, BG);
-	panel_icon(ICON_WIFI, 226, 140, wifi.join == WIFI_JOINED ? MINT :
-	    wifi.join == WIFI_REFUSED ? MUTED : ORANGE);
-	panel_text(BOLD, 240 - panel_text_width(BOLD, name) / 2, 186, 420, name,
-	    CREAM);
-	if (wifi.join == WIFI_JOINING) {
-		middle(&y,
-		    translate("Settings",
-		    "Knocking. Ten seconds are usually enough."));
-	} else if (wifi.join == WIFI_REFUSED) {
-		middle(&y,
-		    translate("Settings",
-		    "No entry. The password is probably wrong.\n"
-		    "I go back to the last network."));
-		button(106, 390, 268, translate("Settings", "Try again"),
-		    REMEMBER, 1);
-	} else if (s.remembered) {
-		middle(&y, s.remembered == 1 ?
-		    translate("Settings", "Saved. Next time I will find it.") :
-		    translate("Settings",
-		    "Connected, but I could not save it."));
-		button(106, 390, 268, translate("Settings", "Done"), BACK, 1);
-	} else {
-		middle(&y,
-		    translate("Settings",
-		    "I am online. Shall I save the network\n"
-		    "and join it after a restart?"));
-		button(LEFT, 390, 130, translate("Settings", "No"), BACK, 0);
-		button(172, 390, 280, translate("Settings", "Save"), REMEMBER,
-		    1);
-	}
-}
-
-static void
-draw_voice(void)
-{
-	int y = begin(translate("Settings", "Voice and character", "title"));
-
-	toggle(&y, translate("Settings", "Answer aloud"), settings.aloud ?
-	    translate("Settings", "The text stays on the screen") :
-	    translate("Settings", "Only text"), &settings.aloud);
-	slider(&y, translate("Settings", "Volume"), &settings.volume, 0);
-	slider(&y, translate("Settings", "Humor"), &settings.humor, 0);
-	note(&y, settings.humor == 0 ?
-	    translate("Settings", "Facts, numbers, silence.") :
-	    settings.humor < 50 ?
-	    translate("Settings", "I joke rarely, and never about you.") :
-	    settings.humor < 90 ?
-	    translate("Settings", "A warning: I enjoy this.") :
-	    translate("Settings", "This was your choice."));
-	end(y);
-}
-
-static void
-draw_senses(void)
-{
-	int y = begin(translate("Settings", "Eyes and ears", "title"));
-
-	toggle(&y, translate("Settings", "Camera"), settings.camera ?
-	    translate("Settings", "It works only when you look") :
-	    translate("Settings", "Closed until you turn it on"),
-	    &settings.camera);
-	toggle(&y, translate("Settings", "Microphone"), settings.microphone ?
-	    translate("Settings", "It listens only after a button") :
-	    translate("Settings", "Off"), &settings.microphone);
-	toggle(&y, translate("Settings", "Ask before sending"),
-	    settings.ask_outside ?
-	    translate("Settings", "I send only after a button") :
-	    translate("Settings", "I send by myself"),
-	    &settings.ask_outside);
-	note(&y,
-	    translate("Settings", "No picture or sound leaves the device\n"
-	    "without your permission."));
-	end(y);
-}
-
-static void
-draw_mind(void)
-{
-	char text[64], server[64];
-	int y = begin(translate("Settings", "Mind", "title"));
-
-	talk_model(text, sizeof(text));
-	talk_server(server, sizeof(server));
-	fact(&y, translate("Settings", "Server"), server[0] != '\0' ? server :
-	    translate("Settings", "not set"));
-	fact(&y, translate("Settings", "Model"), text[0] != '\0' ? text :
-	    translate("Settings", "not selected"));
-	fact(&y, translate("Settings", "Key"), s.ready ?
-	    translate("Settings", "yes") : translate("Settings", "no"));
-	fact(&y, translate("Settings", "Network"), wifi.connected ?
-	    translate("Settings", "Wi-Fi is on") :
-	    translate("Settings", "offline"));
-	fact(&y, translate("Settings", "Clock"), device_clock_set() ?
-	    translate("Settings", "correct") : translate("Settings", "wrong"));
-	y += 12;
-	note(&y, s.ready ?
-	    translate("Settings", "Your words and the board's readings go to\n"
-	    "the server only with your question.") :
-	    translate("Settings", "Use a computer to write the key into\n"
-	    "the file /etc/spark/key."));
-	end(y);
-}
-
-static void
-draw_language(void)
-{
-	const char *names[LANGUAGE_COUNT];
-	int y = begin(translate("Settings", "Language", "title"));
-
-	for (int i = 0; i < LANGUAGE_COUNT; i++)
-		names[i] = languages[i].name;
-	choice(&y, translate("Settings", "Screen and conversation"), names,
-	    LANGUAGE_COUNT, &settings.language);
-	note(&y, translate("Settings", "I listen and answer in this language."));
-	end(y);
-}
-
-static void
-draw_screen(void)
-{
-	const char *const times[] = { translate("Settings", "1 min"),
-	    translate("Settings", "5 min"),
-	    translate("Settings", "15 min"), translate("Settings", "Never") };
-	int y = begin(translate("Settings", "Screen", "title"));
-
-	if (s.no_brightness) {
-		note(&y,
-		    translate("Settings",
-		    "This kernel cannot set the brightness."));
-	} else {
-		slider(&y, translate("Settings", "Brightness"),
-		    &settings.brightness, 10);
-		choice(&y, translate("Settings", "Dark without a touch"), times,
-		    4, &settings.sleep);
-		note(&y,
-		    translate("Settings",
-		    "The first touch only wakes the screen."));
-	}
-	end(y);
-}
-
-static void
-draw_device(void)
+show_power(struct eqml_ui *ui)
 {
 	char text[64];
-	int y = begin(translate("Settings", "Device", "title"));
 
-	device_version(text, sizeof(text));
-	fact(&y, translate("Settings", "System"), text);
-	device_uptime(text, sizeof(text));
-	fact(&y, translate("Settings", "Running for"), text);
-	if (s.power.percent >= 0) {
-		(void)snprintf(text, sizeof(text),
-		    translate("Settings", "%d %%%s, %d.%02d V"),
-		    s.power.percent, s.power.milliamps > 0 ?
-		    translate("Settings", ", charging") : "",
-		    s.power.centivolts / 100,
-		    s.power.centivolts % 100);
-		fact(&y, translate("Settings", "Battery"), text);
+	number(ui, P(battery), s.power.percent);
+	number(ui, P(charging), s.power.milliamps > 0);
+	(void)snprintf(text, sizeof(text),
+	    translate("Settings", "%d %%%s, %d.%02d V"), s.power.percent,
+	    s.power.milliamps > 0 ? translate("Settings", ", charging") : "",
+	    s.power.centivolts / 100, s.power.centivolts % 100);
+	words(ui, T(batteryState), text);
+}
+
+/* Give all values. The Runtime draws only what is different. */
+static void
+show(struct eqml_ui *ui)
+{
+	const struct { size_t property; int value; } values[] = {
+		{ P(page), s.page }, { P(wifiAvailable), wifi.available },
+		{ P(wifiConnected), wifi.connected },
+		{ P(wifiScanning), wifi.scanning },
+		{ P(joinState), s.remembered == 1 ? SAVED : s.remembered == -1 ?
+		    NOT_SAVED : (int)wifi.join },
+		{ P(camera), settings.camera },
+		{ P(microphone), settings.microphone },
+		{ P(askOutside), settings.ask_outside },
+		{ P(aloud), settings.aloud }, { P(volume), settings.volume },
+		{ P(humor), settings.humor }, { P(buttonJob), settings.button },
+		{ P(language), settings.language },
+		{ P(canDim), !s.no_brightness },
+		{ P(brightness), settings.brightness },
+		{ P(sleep), settings.sleep }, { P(ready), s.ready },
+		{ P(clockSet), device_clock_set() }, { P(side), s.side },
+		{ P(module), s.module },
+		{ P(portUsed), s.port != PORT_NONE &&
+		    settings.slots[s.side] == s.port }
+	};
+	char text[64];
+
+	for (size_t i = 0; i < COUNT(values); i++)
+		number(ui, values[i].property, values[i].value);
+	words(ui, T(wifiName), wifi.name);
+	words(ui, T(wifiAddress), wifi.address);
+	switch (s.page) {
+	case MENU:
+	case MIND:
+		talk_model(text, sizeof(text));
+		words(ui, T(model), text);
+		talk_server(text, sizeof(text));
+		words(ui, T(server), text);
+		show_power(ui);
+		break;
+	case WIFI:
+		show_networks(ui);
+		break;
+	case PASSWORD:
+	case JOIN:
+		wifi_label(&s.network, text);
+		words(ui, T(networkName), text);
+		show_password(ui);
+		break;
+	case DEVICE:
+		device_version(text, sizeof(text));
+		words(ui, T(version), text);
+		device_uptime(text, sizeof(text));
+		words(ui, T(uptime), text);
+		show_power(ui);
+		break;
+	case SLOT:
+		words(ui, T(moduleName), s.module_name);
+		if (slot_show_list(ui, s.side) == -1)
+			s.failed = 1;
+		break;
+	case PORT:
+		if (slot_show_port(ui, s.side, s.port) == -1)
+			s.failed = 1;
+		break;
+	default:
+		break;
 	}
-	fact(&y, translate("Settings", "Address"), wifi.address[0] != '\0' ?
-	    wifi.address : translate("Settings", "no"));
-	y += 18;
-	button(106, y, 268, s.restart_at != NEVER ?
-	    translate("Settings", "Restarting…") :
-	    translate("Settings", "Restart"), RESTART, 0);
-	y += 70;
-	panel_text(SMALL, 240 - panel_text_width(SMALL,
-	    translate("Settings", "Hold the button")) / 2, y, 300,
-	    translate("Settings", "Hold the button"), MUTED);
-	y += 30;
-	end(y);
 }
 
 static void
-draw_button(void)
+enter(struct eqml_ui *ui, enum page page)
 {
-	const char *const names[] = { translate("Settings", "Voice question"),
-	    translate("Settings", "Photo") };
-	int y =
-	    slot_draw_button(begin(translate("Settings", "Orange button",
-	    "title")));
+	static const size_t lists[] = { [MENU] = N(pages_menu_list),
+		[WIFI] = N(pages_wifi_list), [VOICE] = N(pages_voice_list),
+		[SENSES] = N(pages_senses_list), [BUTTON] = N(pages_button_list),
+		[MIND] = N(pages_mind_list), [LANGUAGE] = N(pages_speech_list),
+		[SCREEN] = N(pages_light_list), [DEVICE] = N(pages_device_list),
+		[SLOT] = N(slotPages_slot_list), [PORT] = N(slotPages_port_list) };
 
-	choice(&y, translate("Settings", "One press"), names, 2,
-	    &settings.button);
-	note(&y, settings.button ?
-	    translate("Settings",
-	    "The first press opens the camera, the second\n"
-	    "takes a photo, the third gives it to Spark.") :
-	    translate("Settings", "Press and speak. Press again to send.\n"
-	    "During an answer: a new question."));
-	end(y);
-}
-
-static void
-draw_slot(void)
-{
-	int y = begin(s.side == SIDE_LEFT ?
-	    translate("Settings", "Left slot", "title") :
-	    translate("Settings", "Right slot", "title"));
-
-	if (s.module != MODULE_NONE) {
-		panel_round(LEFT, y, WIDE, 76, 18, CARD);
-		panel_icon(ICON_CHECK, 46, y + 24, MINT);
-		panel_text(BOLD, 92, y + 14, 340, s.module == MODULE_CAMERA ?
-		    translate("Settings", "I see the camera module") :
-		    translate("Settings", "I see a module"), CREAM);
-		panel_text(SMALL, 92, y + 42, 340, s.module_name[0] != '\0' ?
-		    s.module_name :
-		    translate("Settings", "I do not know this one"), MUTED);
-		y += 86;
-	}
-	panel_text(SMALL, LEFT, y + 6, WIDE,
-	    translate("Settings", "What shall we connect?"), MUTED);
-	y += 38;
-	for (size_t i = 0; slot_port(s.side, i) != PORT_NONE; i++) {
-		const int port = slot_port(s.side, i);
-
-		menu_row(&y, port_icon(port), port_name(port), port_use(port),
-		    PORT);
-		/* The row opens the page of this interface. */
-		s.zones[s.zone_count - 1].action = CONNECT;
-		s.zones[s.zone_count - 1].value = port;
-	}
-	end(y);
-}
-
-static void
-draw_port(void)
-{
-	const int used = settings.slots[s.side] == s.port;
-	int y;
-
-	head(BOLD, port_name(s.port));
-	panel_clip(HEAD, END);
-	panel_fill(0, HEAD, 480, END - HEAD, BG);
-	y = slot_draw_port(s.side, s.port, HEAD + 4 - s.scroll) + 6;
-	button(LEFT, y, WIDE, used ? translate("Settings", "Free the slot") :
-	    translate("Settings", "Connected"), ATTACH,
-	    !used);
-	y += 72;
-	if (!used)
-		note(&y,
-		    translate("Settings",
-		    "It comes to the main page, at its side.\n"
-		    "Hold its icon there to free the slot."));
-	end(y);
-}
-
-static void
-draw(void)
-{
-	static void (*const pages[])(void) = { draw_menu, draw_wifi,
-	    draw_password, draw_join, draw_voice, draw_senses, draw_button,
-	    draw_mind, draw_language, draw_screen, draw_device, draw_slot, draw_port };
-
-	s.zone_count = 0;
-	pages[s.page]();
-}
-
-static void
-enter(enum page page, uint64_t now)
-{
 	s.page = page;
-	s.scroll = s.speed = 0;
-	s.pressed = -1;
-	s.glide_at = NEVER;
-	s.drawing = 1;
+	s.changed = 1;
+	if (lists[page] != 0 && eqml_ui_set_content_y(ui, lists[page], 0) == -1)
+		s.failed = 1;
 	if (page == MENU || page == WIFI)
 		wifi_status();
 	if (page == MENU || page == MIND)
 		s.ready = talk_ready();
 	if (page == WIFI)
-		wifi_scan(now);
+		wifi_scan(s.now);
 	if (page == MENU || page == DEVICE)
 		device_power(&s.power);
 	if (page == SLOT)
 		s.module = slot_module(s.side, s.module_name,
 		    sizeof(s.module_name));
-	s.redraw_at = page == WIFI || page == DEVICE ? now + 5000 :
-	    page == SLOT ? now + 2000 : NEVER;
+	s.redraw_at = page == WIFI || page == DEVICE ? s.now + 5000 :
+	    page == SLOT ? s.now + 2000 : NEVER;
 }
 
 static void
-forget_password(void)
+forget_password(struct eqml_ui *ui)
 {
 	explicit_memset(s.password, 0, sizeof(s.password));
-	s.reveal = s.shift = s.symbols = 0;
+	s.reveal = 0;
+	number(ui, P(shift), 0);
+	number(ui, P(symbols), 0);
+	words(ui, T(password), "");
 }
 
-int
-settings_open(enum settings_page page, uint64_t now)
+void
+settings_open(struct eqml_ui *ui, enum settings_page page, uint64_t now)
 {
-	if (panel_open() == -1)
-		return -1;
-	s.leave = s.touched = s.moved = 0;
+	s.now = now;
+	s.leave = 0;
 	s.side = page == SETTINGS_RIGHT ? SIDE_RIGHT : SIDE_LEFT;
 	s.port = settings.slots[s.side];
-	enter(page == SETTINGS_MENU ? MENU : page == SETTINGS_MIND ? MIND :
-	    s.port == PORT_NONE ? SLOT : PORT, now);
-	return 0;
+	enter(ui, page == SETTINGS_MENU ? MENU : page == SETTINGS_MIND ? MIND :
+	    s.port == PORT_NONE ? SLOT : PORT);
 }
 
 void
 settings_close(struct eqml_ui *ui)
 {
-	forget_password();
+	forget_password(ui);
 	wifi_forget_request();
-	s.redraw_at = s.glide_at = s.restart_at = NEVER;
-	panel_close(ui);
+	s.redraw_at = NEVER;
+	s.changed = 0;
+	s.page = CLOSED;
+	number(ui, P(page), CLOSED);
 }
 
 static void
-back(uint64_t now)
+back(struct eqml_ui *ui)
 {
 	switch (s.page) {
 	case MENU:
@@ -876,310 +443,251 @@ back(uint64_t now)
 		if (settings.slots[s.side] != PORT_NONE)
 			s.leave = 1;
 		else
-			enter(SLOT, now);
+			enter(ui, SLOT);
 		break;
 	case PASSWORD:
-		forget_password();
-		enter(WIFI, now);
+		forget_password(ui);
+		enter(ui, WIFI);
 		break;
 	case JOIN:
 		/* An attempt ends in the background. */
 		wifi_forget_request();
-		enter(WIFI, now);
+		enter(ui, WIFI);
 		break;
 	default:
-		enter(MENU, now);
+		enter(ui, MENU);
 		break;
 	}
 }
 
 static void
-type(int c)
+scan(struct eqml_ui *ui)
+{
+	(void)ui;
+	wifi_status();
+	wifi_scan(s.now);
+}
+
+/* The list can change before the finger goes up. */
+static void
+touch_network(struct eqml_ui *ui)
+{
+	const int row = eqml_ui_argument(ui, 0);
+
+	if (row < s.row_count)
+		s.touched = s.rows[row];
+}
+
+static void
+choose_network(struct eqml_ui *ui)
+{
+	if (wifi.join == WIFI_JOINING)
+		return;
+	s.network = s.touched;
+	s.remembered = 0;
+	forget_password(ui);
+	if (s.network.security == WIFI_OPEN) {
+		wifi_join(&s.network, "", s.now);
+		enter(ui, JOIN);
+	} else {
+		enter(ui, PASSWORD);
+	}
+}
+
+static void
+type(struct eqml_ui *ui)
 {
 	const size_t length = strlen(s.password);
 
 	if (length < WIFI_PASSWORD) {
-		s.password[length] = (char)c;
+		s.password[length] = (char)eqml_ui_argument(ui, 0);
 		s.password[length + 1] = '\0';
 	}
-	s.shift = 0;
+	number(ui, P(shift), 0);
 }
 
 static void
-act(const struct zone *z, uint64_t now)
+erase(struct eqml_ui *ui)
 {
-	size_t length;
+	const size_t length = strlen(s.password);
 
-	switch (z->action) {
-	case BACK:
-		back(now);
-		break;
-	case OPEN:
-		enter((enum page)z->value, now);
-		break;
-	case CONNECT:
-		s.port = z->value;
-		enter(PORT, now);
-		break;
-	case ATTACH:
-		settings_attach(s.side, settings.slots[s.side] == s.port ?
-		    PORT_NONE : s.port);
-		s.leave = 1;
-		break;
-	case AGAIN:
-		wifi_status();
-		wifi_scan(now);
-		break;
-	case NETWORK:
-		if (wifi.join == WIFI_JOINING)
-			break;
-		s.network = s.down_network;
-		s.remembered = 0;
-		forget_password();
-		if (s.network.security == WIFI_OPEN) {
-			wifi_join(&s.network, "", now);
-			enter(JOIN, now);
-		} else {
-			enter(PASSWORD, now);
-		}
-		break;
-	case KEY:
-		type(z->value);
-		break;
-	case SPACE:
-		type(' ');
-		break;
-	case SHIFT:
-		s.shift = !s.shift;
-		break;
-	case SYMBOLS:
-		s.symbols = !s.symbols;
-		break;
-	case ERASE:
-		length = strlen(s.password);
-		if (length != 0)
-			s.password[length - 1] = '\0';
-		break;
-	case REVEAL:
-		s.reveal = !s.reveal;
-		break;
-	case ENTER:
-		wifi_join(&s.network, s.password, now);
-		forget_password();
-		enter(JOIN, now);
-		break;
-	case REMEMBER:
-		if (wifi.join == WIFI_REFUSED) {
-			wifi_forget_request();
-			enter(s.network.security == WIFI_OPEN ? WIFI : PASSWORD,
-			    now);
-		} else {
-			s.remembered = wifi_remember() == 0 ? 1 : -1;
-		}
-		break;
-	case TOGGLE:
-		*z->target = !*z->target;
-		save();
-		break;
-	case CHOOSE:
-		*z->target = z->value;
-		use_language();
-		save();
-		break;
-	case SLIDE:
-		if (z->target == &settings.volume)
-			(void)device_volume(settings.volume);
-		save();
-		break;
-	case NONE:
-	case RESTART:
-	case NOTHING:
-		break;
+	(void)ui;
+	if (length != 0)
+		s.password[length - 1] = '\0';
+}
+
+static void
+reveal(struct eqml_ui *ui)
+{
+	(void)ui;
+	s.reveal = !s.reveal;
+}
+
+static void
+join(struct eqml_ui *ui)
+{
+	wifi_join(&s.network, s.password, s.now);
+	forget_password(ui);
+	enter(ui, JOIN);
+}
+
+/* Yes after an attempt: try it again, or save the network. */
+static void
+answer(struct eqml_ui *ui)
+{
+	if (wifi.join == WIFI_REFUSED) {
+		wifi_forget_request();
+		enter(ui, s.network.security == WIFI_OPEN ? WIFI : PASSWORD);
+	} else {
+		s.remembered = wifi_remember() == 0 ? 1 : -1;
 	}
 }
 
 static void
-slide(const struct zone *z, int x)
+toggle(struct eqml_ui *ui)
 {
-	int value = (x - z->x) * 100 / z->width;
+	int *const targets[] = { &settings.camera, &settings.microphone,
+	    &settings.ask_outside, &settings.aloud };
+	int *target = targets[eqml_ui_argument(ui, 0)];
 
-	value = value < z->value ? z->value : value > 100 ? 100 : value;
-	if (value == *z->target)
-		return;
-	*z->target = value;
-	if (z->target == &settings.brightness)
-		(void)device_brightness(value);
+	*target = !*target;
+	save();
+}
+
+enum { VOLUME, HUMOR, BRIGHTNESS };
+
+static void
+slide(struct eqml_ui *ui)
+{
+	int *const targets[] = { [VOLUME] = &settings.volume,
+	    [HUMOR] = &settings.humor, [BRIGHTNESS] = &settings.brightness };
+	const int what = eqml_ui_argument(ui, 0);
+
+	*targets[what] = eqml_ui_argument(ui, 1);
+	if (what == BRIGHTNESS)
+		(void)device_brightness(settings.brightness);
 }
 
 static void
-scroll_to(int to)
+slid(struct eqml_ui *ui)
 {
-	const int most = s.height - (END - HEAD);
-
-	if (to > most)
-		to = most;
-	if (to < 0)
-		to = 0;
-	if (to == s.scroll)
-		s.speed = 0;
-	s.scroll = to;
+	if (eqml_ui_argument(ui, 0) == VOLUME)
+		(void)device_volume(settings.volume);
+	save();
 }
 
-static int
-has_list(void)
+static void
+choose(struct eqml_ui *ui)
 {
-	return s.page != PASSWORD && s.page != JOIN;
+	int *const targets[] = { &settings.button, &settings.language,
+	    &settings.sleep };
+	int *target = targets[eqml_ui_argument(ui, 0)];
+
+	*target = eqml_ui_argument(ui, 1);
+	if (target == &settings.language) {
+		use_language();
+		if (eqml_ui_retranslate(ui) == -1)
+			s.failed = 1;
+	}
+	save();
 }
 
-/* Report whether the finger is still near the place that it touched. */
-static int
-on_zone(const struct zone *z, int x, int y)
+static void
+restart(struct eqml_ui *ui)
 {
-	return x >= z->x - SLIP && x < z->x + z->width + SLIP &&
-	    y >= z->y - SLIP && y < z->y + z->height + SLIP;
+	(void)ui;
+	device_restart();
+}
+
+static void
+open_page(struct eqml_ui *ui)
+{
+	enter(ui, (enum page)eqml_ui_argument(ui, 0));
+}
+
+static void
+show_port(struct eqml_ui *ui)
+{
+	s.port = slot_port(s.side, (size_t)eqml_ui_argument(ui, 0));
+	enter(ui, PORT);
+}
+
+static void
+attach(struct eqml_ui *ui)
+{
+	(void)ui;
+	settings_attach(s.side, settings.slots[s.side] == s.port ? PORT_NONE :
+	    s.port);
+	s.leave = 1;
 }
 
 int
-settings_pointer(enum eqml_phase phase, int x, int y, uint64_t now)
+settings_signal(struct eqml_ui *ui, const char *name, uint64_t now)
 {
-	struct zone z = { .action = NONE };
+	static const struct {
+		const char *name;
+		void (*work)(struct eqml_ui *);
+	} signals[] = {
+		{ "openPage", open_page }, { "back", back }, { "scan", scan },
+		{ "touchNetwork", touch_network },
+		{ "chooseNetwork", choose_network }, { "type", type },
+		{ "erase", erase }, { "revealPassword", reveal },
+		{ "join", join }, { "answer", answer }, { "toggle", toggle },
+		{ "slide", slide }, { "slid", slid }, { "choose", choose },
+		{ "restart", restart }, { "showPort", show_port },
+		{ "attach", attach }
+	};
 
-	switch (phase) {
-	case EQML_DOWN:
-		s.touched = 1;
-		s.pressed = -1;
-		/* The zone on top is the last one. The list is below the head. */
-		for (size_t i = s.zone_count; i-- > 0;) {
-			const struct zone *t = &s.zones[i];
-
-			if (x >= t->x && x < t->x + t->width && y >= t->y &&
-			    y < t->y + t->height &&
-			    (y >= HEAD) == (t->action != BACK || t->y >= HEAD)) {
-				s.pressed = (int)i;
-				break;
-			}
-		}
-		/* A touch stops the list, and does nothing else then. */
-		s.moved = s.speed != 0;
-		s.speed = 0;
-		s.glide_at = NEVER;
-		s.down_y = s.last_y = y;
-		s.moved_at = now;
-		if (s.pressed != -1 && !s.moved) {
-			s.down = z = s.zones[s.pressed];
-			if (z.action == NETWORK)
-				s.down_network = wifi.networks[z.value];
-			if (z.action == SLIDE)
-				slide(&z, x);
-			if (z.action == RESTART)
-				s.restart_at = now + 1500;
-		}
-		s.drawing = 1;
-		break;
-	case EQML_MOVE:
-		/* The panel first reports the way to the new touch. */
-		if (!s.touched)
-			break;
-		if (s.pressed != -1 && !s.moved && s.down.action == SLIDE) {
-			slide(&s.down, x);
-			s.drawing = 1;
-			break;
-		}
-		if (!has_list() || (!s.moved && abs(y - s.down_y) < SLIP))
-			break;
-		if (!s.moved) {
-			/* Start here, so that the list does not jump. */
-			s.restart_at = NEVER;
-			s.moved = 1;
-			s.last_y = y;
-			s.moved_at = now;
-			s.drawing = 1;
-			break;
-		}
-		if (now > s.moved_at)
-			s.speed = (s.last_y - y) * 256 /
-			    (int)(now - s.moved_at);
-		scroll_to(s.scroll + s.last_y - y);
-		s.last_y = y;
-		s.moved_at = now;
-		s.drawing = 1;
-		break;
-	case EQML_UP:
-	case EQML_CANCEL:
-		if (!s.touched)
-			break;
-		s.touched = 0;
-		s.restart_at = NEVER;
-		if (s.pressed != -1 && !s.moved)
-			z = s.down;
-		s.pressed = -1;
-		s.drawing = 1;
-		if (phase == EQML_UP && !s.moved &&
-		    (z.action == SLIDE || on_zone(&z, x, y)))
-			act(&z, now);
-		/* A quick movement continues for a moment. */
-		if (s.moved && now < s.moved_at + 80 && abs(s.speed) > 32)
-			s.glide_at = now + 16;
-		else
-			s.speed = 0;
-		break;
+	for (size_t i = 0; i < COUNT(signals); i++) {
+		if (strcmp(name, signals[i].name) != 0)
+			continue;
+		s.now = now;
+		s.changed = 1;
+		signals[i].work(ui);
+		return 1;
 	}
+	return 0;
+}
+
+int
+settings_left(void)
+{
 	return s.leave;
 }
 
 int
 settings_wait(uint64_t now)
 {
-	const uint64_t due[] = { s.glide_at, s.redraw_at, s.restart_at };
 	int timeout = wifi_wait(now);
 
-	if (s.drawing)
+	if (s.changed || s.redraw_at <= now)
 		return 0;
-	for (size_t i = 0; i < COUNT(due); i++) {
-		if (due[i] == NEVER)
-			continue;
-		if (due[i] <= now)
-			return 0;
-		if (timeout < 0 || due[i] - now < (uint64_t)timeout)
-			timeout = (int)(due[i] - now);
-	}
+	if (s.redraw_at != NEVER &&
+	    (timeout < 0 || s.redraw_at - now < (uint64_t)timeout))
+		timeout = (int)(s.redraw_at - now);
 	return timeout;
 }
 
 int
 settings_work(struct eqml_ui *ui, uint64_t now)
 {
-	if (now >= s.glide_at) {
-		scroll_to(s.scroll + s.speed / 16);
-		s.speed = s.speed * 15 / 16;
-		s.glide_at = abs(s.speed) > 16 ? now + 16 : NEVER;
-		if (s.glide_at == NEVER)
-			s.speed = 0;
-		s.drawing = 1;
-	}
-	if (now >= s.restart_at) {
-		s.restart_at = NEVER;
-		device_restart();
-	}
+	s.now = now;
 	if (now >= s.redraw_at) {
 		if (s.page == SLOT) {
-			const enum module old = s.module;
-
 			s.module = slot_module(s.side, s.module_name,
 			    sizeof(s.module_name));
 			s.redraw_at = now + 2000;
-			s.drawing |= old != s.module;
 		} else {
 			wifi_status();
 			s.redraw_at = now + 5000;
-			s.drawing = 1;
 		}
+		s.changed = 1;
 	}
 	if (wifi_work(now))
-		s.drawing = 1;
-	if (!s.drawing)
+		s.changed = 1;
+	if (!s.changed)
 		return 0;
-	s.drawing = 0;
-	draw();
-	return panel_show(ui) == -1 ? -1 : 1;
+	s.changed = 0;
+	show(ui);
+	return s.failed ? -1 : 1;
 }

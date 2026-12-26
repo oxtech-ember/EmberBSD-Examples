@@ -38,8 +38,7 @@ enum event { TALK, TAP_LEFT, TAP_RIGHT, FREE_LEFT, FREE_RIGHT, CLOSE, SHOT, RETA
 /* In the order of enum event. */
 static const char *const signals[] = { "talk", "tapLeft", "tapRight",
 	"freeLeft", "freeRight", "closePage", "shot", "retake", "use", "poke", "settings" };
-static const size_t pages[] = { N(homePage), N(lookPage), N(panelPage),
-	N(panelPage) };
+static const size_t pages[] = { N(homePage), N(lookPage), 0, N(panelPage) };
 static const size_t rings[] = { N(ring0), N(ring1), N(ring2), N(ring3) };
 static const size_t eyes[] = { N(eyesOpen), N(eyesHalf), N(eyesShut),
 	N(eyesHappy) };
@@ -126,9 +125,8 @@ go(enum page page)
 		camera_show(0);
 	spark.page = page;
 	for (size_t i = 0; i < COUNT(pages); i++)
-		if (pages[i] != pages[page])
-			visible(pages[i], 0);
-	visible(pages[page], 1);
+		if (pages[i] != 0)
+			visible(pages[i], i == page);
 	visible(N(stage), with_ring);
 	visible(N(slots), with_ring);
 	visible(N(wave), 0);
@@ -141,16 +139,13 @@ go(enum page page)
 	} else {
 		spark.ring_at = spark.blink_at = NEVER;
 	}
-	move(pages[page], EQML_AXIS_Y, 24, 0, EQML_LINEAR);
-	move(pages[page], EQML_AXIS_Y, 0, 320, EQML_OUT_CUBIC);
-}
+	/* The settings have their own pages. */
+	if (page != SETTINGS) {
+		const int32_t to = page == ASK ? PANEL_TOP : 0;
 
-/* The user can change the language in the settings. */
-static void
-show_words(void)
-{
-	if (eqml_ui_retranslate(spark.ui) == -1)
-		spark.error = 1;
+		move(pages[page], EQML_AXIS_Y, to + 24, 0, EQML_LINEAR);
+		move(pages[page], EQML_AXIS_Y, to, 320, EQML_OUT_CUBIC);
+	}
 }
 
 static void
@@ -163,10 +158,7 @@ settle(void)
 static void
 configure(enum settings_page page)
 {
-	if (settings_open(page, spark.now) == -1)
-		return;
-	if (panel_from(spark.ui, 0) == -1)
-		spark.error = 1;
+	settings_open(spark.ui, page, spark.now);
 	go(SETTINGS);
 }
 
@@ -214,8 +206,6 @@ ask(int photo)
 			camera_show(1);
 		return;
 	}
-	if (panel_from(spark.ui, TALK_TOP) == -1)
-		spark.error = 1;
 	go(ASK);
 	spark.mood = MOOD_CALM;
 }
@@ -334,7 +324,6 @@ press(void)
 		break;
 	case SETTINGS:
 		settings_close(spark.ui);
-		show_words();
 		/* FALLTHROUGH */
 	case HOME:
 		if (settings.button)
@@ -396,6 +385,8 @@ on_signal(void *cookie, const char *name)
 	size_t i;
 
 	(void)cookie;
+	if (settings_signal(spark.ui, name, spark.now))
+		return;
 	/* The runner calls program_work() directly after the input. */
 	for (i = 0; i < COUNT(signals); i++)
 		if (strcmp(name, signals[i]) == 0 &&
@@ -465,7 +456,7 @@ status_shows(void)
 	return !spark.asleep && (spark.page == HOME || spark.page == ASK);
 }
 
-/* The runner gives each touch here first. Return 1 to keep it. */
+/* The runner gives each touch here first. */
 int
 program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 {
@@ -488,16 +479,8 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 		}
 		return 1;
 	}
-	if (spark.page != SETTINGS)
-		return 0;
-	if (settings_pointer(phase, x, y, now)) {
-		show_words();
-		settle();
-		show_wifi();
-		look_at_slots();
-		settings_close(spark.ui);
-	}
-	return 1;
+	/* The log must not show the keys of a password. */
+	return spark.page == SETTINGS ? 2 : 0;
 }
 
 int
@@ -518,7 +501,10 @@ program_start(struct eqml_ui *ui)
 	/* Spark can end before it reads all of its input. */
 	(void)signal(SIGPIPE, SIG_IGN);
 	settings_load();
-	show_words();
+	/* A small movement of a finger is still a touch here: 2 mm. */
+	eqml_ui_set_drag_distance(ui, 24);
+	if (eqml_ui_retranslate(ui) == -1)
+		return -1;
 	eqml_ui_set_signal_handler(ui, on_signal, NULL);
 	return camera_start(ui);
 }
@@ -589,6 +575,13 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		if (drawn == -1)
 			return -1;
 		changed |= drawn;
+		if (settings_left()) {
+			settle();
+			show_wifi();
+			look_at_slots();
+			settings_close(ui);
+			changed = 1;
+		}
 	} else if (spark.page == ASK) {
 		const int drawn = talk_work(ui, pfd, now);
 

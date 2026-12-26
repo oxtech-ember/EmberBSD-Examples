@@ -6,18 +6,12 @@ src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 qml_app=mosaico-spark
 . "$src/../qml-wscons-rv32.sh"
 python=${PYTHON:-$HOST_PREFIX/bin/python3.15}
-freetype=$HOST_PREFIX/lib/libfreetype.so
-[ -e "$freetype" ] || freetype=${freetype%.so}.dylib
+suffix=so
+[ -e "$HOST_PREFIX/lib/libfreetype.so" ] || suffix=dylib
 translation=$src/i18n/spark_ru.ts
 qml_scene "$src/Spark.qml" spark --pack-images --pngtopam "$HOST_PREFIX/bin/pngtopam" \
-    --freetype "$freetype" --ts "$translation" --header "$qml_generated/$qml_app.h"
-# The fonts and icons for the pages that the program draws are in a scene of
-# their own.
-"$python" "$EMBER_SDK_SOURCE/scripts/qml-compile.py" "$src/Kit.qml" --name kit \
-    -o "$qml_generated/$qml_app-kit.c" --header "$qml_generated/$qml_app-kit.h" \
-    --pack-images --pngtopam "$HOST_PREFIX/bin/pngtopam" \
-    --freetype "$freetype" --ts "$translation"
-qml_object "$qml_generated/$qml_app-kit.c" "$qml_objs/kit.o"
+    --freetype "$HOST_PREFIX/lib/libfreetype.$suffix" \
+    --harfbuzz "$HOST_PREFIX/lib/libharfbuzz.$suffix" --ts "$translation" --header "$qml_generated/$qml_app.h"
 "$python" "$EMBER_SDK_SOURCE/scripts/qml-translate.py" "$translation" \
     --name spark --check-printf -o "$qml_generated/$qml_app-ts.c" \
     --header "$qml_generated/$qml_app-ts.h"
@@ -37,7 +31,7 @@ qml_object "$src/../mosaico-showcase/camera-picture.c" \
     "$qml_objs/camera-picture.o" -O2
 qml_link "$qml_objs/app.o" "$qml_objs/spark.o" "$qml_objs/camera.o" \
     "$qml_objs/camera-picture.o" "$qml_objs/settings.o" "$qml_objs/wifi.o" \
-    "$qml_objs/device.o" "$qml_objs/panel.o" "$qml_objs/kit.o" \
+    "$qml_objs/device.o" "$qml_objs/panel.o" \
     "$qml_objs/ts.o" \
     "$qml_objs/talk.o" "$qml_objs/jpeg.o" "$qml_objs/say.o" \
     "$qml_objs/status.o" "$qml_objs/slots.o"

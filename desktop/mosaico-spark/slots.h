@@ -25,16 +25,14 @@ enum { PORT_NONE, PORT_CAMERA, PORT_MODULE, PORT_LAST = 10 };
 /* The number at an index from zero, or PORT_NONE after the last one. */
 int slot_port(enum side, size_t index);
 const char *port_name(int);
-const char *port_use(int);
 /* A short name for the tab. */
 const char *port_tag(int);
 enum icon port_icon(int);
 /* Report whether the system works with it: for a module, if it is there. */
 int port_live(int, enum module);
-/* Draw the warning, the plan of the connection, the notes and the state from
- * the row y. Return the row after them. */
-int slot_draw_port(enum side, int port, int y);
-/* The case with its orange button. */
-int slot_draw_button(int y);
+/* Give the interfaces of a side, or all about one of them, to Slots.qml. Return
+ * -1 after an error. */
+int slot_show_list(struct eqml_ui *, enum side);
+int slot_show_port(struct eqml_ui *, enum side, int port);
 
 #endif

@@ -318,7 +318,42 @@ save("use", button(268, 66, "check"))
 save("retake", button(126, 66, None, PANEL, CREAM))
 save("camera-slot", Image.new("RGB", (288, 288), rgb(BG)))
 
-# The masks of the icons are in a second scene, Kit.qml.
+
+
+def clear(name, width, height, paint):
+    """An image with nothing around the drawing, for any background."""
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+    paint(cairo.Context(surface))
+    data = np.frombuffer(bytes(surface.get_data()), np.uint8).reshape(height, -1, 4)[:, :width].astype(int)
+    alpha = data[..., 3:]
+    color = np.where(alpha > 0, (data[..., 2::-1] * 255 + alpha // 2) // np.maximum(alpha, 1), 0)
+    Image.fromarray(np.concatenate([color, alpha], 2).clip(0, 255).astype(np.uint8)).save(OUT / f"{name}.png")
+
+
+# The images of the settings. The components use their names directly.
+for kind, *colors in (("back", CREAM), ("next", MUTED), ("wifi", ORANGE, MINT, CREAM, MUTED), ("lock", MUTED),
+                      ("eye", ORANGE, MUTED), ("eye-off", MUTED), ("camera", ORANGE), ("sun", ORANGE),
+                      ("speaker", ORANGE), ("battery", ORANGE), ("mind", ORANGE), ("erase", CREAM),
+                      ("shift", CREAM, INK), ("check", MINT), ("chip", ORANGE), ("plug", ORANGE), ("warning", ORANGE),
+                      ("button", ORANGE), ("globe", ORANGE)):
+    for color in colors:
+        word = {ORANGE: "orange", CREAM: "cream", MUTED: "muted", MINT: "mint", INK: "ink"}[color]
+        clear(f"icon-{kind}-{word}", 28, 28, lambda c: icon(c, kind, 0, 0, 28, color))
+
+
+def arrow(c, right):
+    c.set_source_rgb(*[v / 255 for v in rgb(ORANGE)])
+    c.rectangle(0 if right else 2, 7, 25, 3)
+    c.fill()
+    for x, y in ((27, 8.5), (18, 0), (18, 17)) if right else ((0, 8.5), (9, 0), (9, 17)):
+        c.line_to(x, y)
+    c.fill()
+
+
+for side in "left", "right":
+    clear(f"arrow-{side}", 27, 17, lambda c: arrow(c, side == "right"))
+
+# The masks of the icons for the pictures that the program draws.
 KIT = HERE / "kit"
 KIT.mkdir(exist_ok=True)
 ICONS = ("back", "next", "wifi", "lock", "eye", "eye-off", "mic", "camera", "sun", "speaker", "battery", "mind",

@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// Copyright (c) 2026 EmberBSD contributors.
+import QtQuick
+
+Rectangle {
+    id: row
+    property string title
+    property string value
+    property bool on
+    signal toggled()
+    x: 28; width: 424; height: 76; radius: 18; color: app.card
+    BoldText { x: 20; y: 15; width: 310; elide: Text.ElideRight; text: row.title }
+    SmallText { x: 20; y: 43; width: 310; elide: Text.ElideRight; text: row.value }
+    Rectangle { x: 348; y: 22; width: 58; height: 32; radius: 16; color: row.on ? app.mint : app.cardOn }
+    Rectangle { x: row.on ? 377 : 351; y: 25; width: 26; height: 26; radius: 13; color: row.on ? app.ink : app.muted }
+    MouseArea { anchors.fill: parent; onClicked: row.toggled() }
+}

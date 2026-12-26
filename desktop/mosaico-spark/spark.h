@@ -14,7 +14,8 @@ int program_start(struct eqml_ui *);
 int program_wait(struct pollfd *, uint64_t now);
 int program_work(struct eqml_ui *, const struct pollfd *, uint64_t now);
 void program_stop(void);
-/* The runner gives each touch here first. Return 1 to keep it. */
+/* The runner gives each touch here first. Return 1 to keep it, or 2 to keep it
+ * only out of the log. */
 #define PROGRAM_POINTER
 int program_pointer(enum eqml_phase, int32_t x, int32_t y, uint64_t now);
 

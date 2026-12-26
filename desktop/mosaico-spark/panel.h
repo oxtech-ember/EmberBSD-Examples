@@ -20,10 +20,11 @@
 #define MINT RGB(0xa8, 0xf0, 0xb8)
 #define INK RGB(0x1d, 0x15, 0x12)
 
-enum font { SMALL, BOLD, TITLE_FONT };
+enum font { SMALL, BOLD };
 
-/* A page of 480 x 480 pixels that the program draws itself. The memory exists
- * only between panel_open() and panel_close(). */
+/* The lower part of the screen, from the row PANEL_TOP, that the program draws
+ * itself. The memory exists only between panel_open() and panel_close(). */
+#define PANEL_TOP 280
 int panel_open(void);
 void panel_close(struct eqml_ui *);
 /* Limit the drawing to the rows from top to bottom. */
@@ -48,8 +49,6 @@ void panel_label(uint16_t *pixels, int width, int height, int x, int y,
     const char *utf8, uint16_t color);
 void panel_sign(uint16_t *pixels, int width, int x, int y, enum icon,
     uint16_t color);
-/* Hide the rows above this one, which is at a multiple of 40. */
-int panel_from(struct eqml_ui *, int top);
 /* Put the changed rows on the screen. Return -1 after an error. */
 int panel_show(struct eqml_ui *);
 
