@@ -90,6 +90,11 @@ Rectangle {
     property int keyPin: 0
     property bool pinLit: false
     property bool pinPressed: false
+    // The voltage of the page about the analog input.
+    property bool meterOpen: false
+    property int meterPin: 0
+    property int meterMillivolts: 0
+    property string meterText
     // What the slots have on the main page. The tag is empty for a free slot.
     property string leftTag
     property string rightTag

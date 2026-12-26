@@ -43,8 +43,9 @@ at the bottom.
 - **A module has a memory** at the I²C address 0x50 (left) or 0x51 (right) with
   its type and name. The program reads it through `/dev/iic0` and `/dev/iic1`.
   It cannot see wires.
-- Today the system uses the camera, I²C, UART and the digital pins at the right.
-  The analog contacts and the touch channels have no driver yet, and the pages
+- Today the system uses the camera, I²C, UART, and the digital pins and the
+  analog input at the right.
+  The analog output and the touch channels have no driver yet, and the pages
   say so.
 
 ## The orange button
@@ -105,6 +106,11 @@ the pin 38 on and shows a button at the pin 5. `device.c` uses `/dev/gpio0`, see
 Copy [`gpio.conf`](gpio.conf) to `/etc` and set `gpio=YES` in `/etc/rc.conf`: the
 system configures pins only during its startup. With the camera in
 the kernel its driver has the pins of the left slot.
+
+**The analog input.** The page *Аналоговый вход* of the right slot shows the voltage
+at the pin 46 with a bar, twenty times each second. `device_voltage()` reads the
+sensor `GPIO46` of `/dev/sysmon`, see the
+[README of the driver](https://github.com/oxtech-ember/EmberBSD/blob/main/sys/arch/riscv/espressif/README.adc.md).
 
 The host test runs `wifi.c` with a model of `wpa_supplicant`:
 

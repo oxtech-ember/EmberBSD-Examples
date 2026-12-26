@@ -43,6 +43,10 @@ void device_silence(int fd);
  * the system does not give this pin. */
 int device_pin_read(int pin);
 int device_pin_write(int pin, int level);
+/* The voltage at an analog input in millivolts, or -1 without a driver. The
+ * converter does not see more than 2 V. */
+#define DEVICE_VOLTAGE_MAX 2000
+int device_voltage(int pin);
 /* TLS needs the date. The board has no clock with a battery: the system sets
  * the time when it has the network. */
 int device_clock_set(void);

@@ -69,6 +69,13 @@ Item {
             SmallText { x: 20; y: 43; width: 310; elide: Text.ElideRight; text: app.pinPressed ? qsTr("pressed, the pin is at GND") : qsTr("not pressed") }
             Rectangle { x: 364; y: 25; width: 26; height: 26; radius: 13; color: app.pinPressed ? app.mint : app.cardOn }
         }
+        Rectangle {
+            x: 28; width: 424; height: 84; radius: 18; color: app.card; visible: app.meterOpen
+            BoldText { x: 20; y: 15; width: 250; elide: Text.ElideRight; text: qsTr("Voltage at pin %1").arg(app.meterPin) }
+            BoldText { x: 270; y: 15; width: 134; horizontalAlignment: Text.AlignRight; color: app.mint; text: app.meterText }
+            Rectangle { x: 20; y: 54; width: 384; height: 10; radius: 5; color: app.cardOn }
+            Rectangle { x: 20; y: 54; width: 10 + Math.round(app.meterMillivolts * 374 / 2000); height: 10; radius: 5; color: app.mint }
+        }
         PanelButton { x: 28; width: 424; strong: true; visible: !app.portUsed; label: qsTr("Connected"); onClicked: app.attach() }
         PanelButton { x: 28; width: 424; visible: app.portUsed; label: qsTr("Free the slot"); onClicked: app.attach() }
         Note { visible: !app.portUsed; text: qsTr("It comes to the main page, at its side.\nHold its icon there to free the slot.") }

@@ -21,7 +21,8 @@ enum module slot_module(enum side, char *name, size_t size);
 
 /* The devices and interfaces that a slot can have. The settings file keeps
  * these numbers, so add new ones only at the end of the table in slots.c. */
-enum { PORT_NONE, PORT_CAMERA, PORT_MODULE, PORT_PINS = 6, PORT_LAST = 10 };
+enum { PORT_NONE, PORT_CAMERA, PORT_MODULE, PORT_PINS = 6,
+	PORT_ADC, PORT_LAST = 10 };
 /* The number at an index from zero, or PORT_NONE after the last one. */
 int slot_port(enum side, size_t index);
 const char *port_name(int);
@@ -31,13 +32,13 @@ const char *port_tag(int);
 const struct eqml_bitmap *port_tab_icon(int);
 /* Report whether the system works with it: for a module, if it is there. */
 int port_live(enum side, int port, enum module);
-/* The LED and the button of the page about the digital pins. The LED is off
- * outside of these two. */
-int slot_open_pins(struct eqml_ui *, enum side);	/* 1 if the pins work */
-void slot_close_pins(struct eqml_ui *);
+/* The page of an interface can use its pins. Return 1 if it needs slot_look(). The
+ * LED is off outside of these two. */
+int slot_open(struct eqml_ui *, enum side, int port);
+void slot_close(struct eqml_ui *);
 /* Turn the LED on or off. */
 void slot_light(struct eqml_ui *);
-/* Look at the button. Return 1 after a change. */
+/* Look at the button or at the voltage. Return 1 after a change. */
 int slot_look(struct eqml_ui *);
 /* A program that crashed can have left its LED on. */
 void slot_reset_pins(void);

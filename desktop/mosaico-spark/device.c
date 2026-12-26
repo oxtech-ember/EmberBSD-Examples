@@ -86,51 +86,73 @@ device_volume(int percent)
 	return run(argv, output, sizeof(output));
 }
 
-/* The numbers of the sensors do not change while the system runs. */
+/* Return the number of a sensor, or -1. It does not change while the system
+ * runs. */
 static int
-find_sensors(int fd, int numbers[3])
+find_sensor(int fd, const char *name)
 {
-	static const char *const names[3] = { "battery charge",
-	    "battery current", "battery voltage" };
-	int found = 0;
-
-	for (unsigned int i = 0; found < 3; i++) {
+	for (unsigned int i = 0;; i++) {
 		envsys_basic_info_t info = { .sensor = i };
 
 		if (ioctl(fd, ENVSYS_GTREINFO, &info) == -1 ||
 		    (info.validflags & ENVSYS_FVALID) == 0)
 			return -1;
-		for (int k = 0; k < 3; k++) {
-			if (strcmp(info.desc, names[k]) == 0) {
-				numbers[k] = (int)i;
-				found++;
-			}
-		}
+		if (strcmp(info.desc, name) == 0)
+			return (int)i;
 	}
+}
+
+static int
+read_sensor(int fd, int number, int *value)
+{
+	envsys_tre_data_t data = { .sensor = (unsigned int)number };
+
+	if (number == -1 || ioctl(fd, ENVSYS_GTREDATA, &data) == -1 ||
+	    (data.validflags & ENVSYS_FCURVALID) == 0)
+		return -1;
+	*value = data.cur.data_s;
 	return 0;
 }
 
 void
 device_power(struct power *power)
 {
-	static int numbers[3], known;
+	static const char *const names[3] = { "battery charge",
+	    "battery current", "battery voltage" };
+	static int numbers[3] = { -1, -1, -1 };
 	int values[3] = { -1, 0, 0 };
 	const int fd = open("/dev/sysmon", O_RDONLY | O_CLOEXEC);
 
-	if (fd != -1 && !known)
-		known = find_sensors(fd, numbers) == 0;
-	for (int i = 0; fd != -1 && known && i < 3; i++) {
-		envsys_tre_data_t data = { .sensor = (unsigned int)numbers[i] };
-
-		if (ioctl(fd, ENVSYS_GTREDATA, &data) != -1 &&
-		    (data.validflags & ENVSYS_FCURVALID) != 0)
-			values[i] = data.cur.data_s;
+	for (int i = 0; fd != -1 && i < 3; i++) {
+		if (numbers[i] == -1)
+			numbers[i] = find_sensor(fd, names[i]);
+		(void)read_sensor(fd, numbers[i], &values[i]);
 	}
 	if (fd != -1)
 		(void)close(fd);
 	power->percent = values[0];
 	power->milliamps = values[1] / 1000;
 	power->centivolts = (values[2] + 5000) / 10000;
+}
+
+int
+device_voltage(int pin)
+{
+	static int last, number = -1;
+	const int fd = open("/dev/sysmon", O_RDONLY | O_CLOEXEC);
+	char name[16];
+	int value, error;
+
+	if (fd == -1)
+		return -1;
+	if (number == -1 || pin != last) {
+		(void)snprintf(name, sizeof(name), "GPIO%d", pin);
+		number = find_sensor(fd, name);
+		last = pin;
+	}
+	error = read_sensor(fd, number, &value);
+	(void)close(fd);
+	return error == -1 ? -1 : (value + 500) / 1000;
 }
 
 int

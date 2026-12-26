@@ -619,7 +619,7 @@ program_stop(void)
 {
 	wifi_stop();
 	talk_stop();
-	slot_close_pins(spark.ui);
+	slot_close(spark.ui);
 	/* The panel keeps its brightness for the next program. */
 	if (spark.asleep)
 		(void)device_brightness(settings.brightness);

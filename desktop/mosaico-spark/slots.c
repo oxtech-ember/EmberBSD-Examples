@@ -194,8 +194,8 @@ static const struct port {
 	    "Relays and motors need a driver.") },
 	{ QT_TRANSLATE_NOOP("Slots", "Analog input"), "ADC",
 	    QT_TRANSLATE_NOOP("Slots", "Measure a voltage"),
-	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
-	    0, ICON_MIND, BOTH, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "works, /dev/sysmon"),
+	    1, ICON_MIND, BOTH, WIRES,
 	    QT_TRANSLATE_NOOP("Slots", "Potentiometer"),
 	    { { { 19, ORANGE, QT_TRANSLATE_NOOP("Slots", "top") },
 	    { 1, MINT, QT_TRANSLATE_NOOP("Slots", "wiper") },
@@ -204,8 +204,9 @@ static const struct port {
 	    { 2, MINT, QT_TRANSLATE_NOOP("Slots", "wiper") },
 	    { 20, MUTED, QT_TRANSLATE_NOOP("Slots", "bottom") } } },
 	    QT_TRANSLATE_NOOP("Slots",
-	    "At most 3.3 V. The sound uses the CODEC\n"
-	    "pins at the right side.") },
+	    "It sees 0 to 2 V, and up to 3.3 V is safe.\n"
+	    "For the full turn of 10 kΩ, put 6.8 kΩ\n"
+	    "between 3V and the top.") },
 	{ QT_TRANSLATE_NOOP("Slots", "Analog output"), "DAC",
 	    QT_TRANSLATE_NOOP("Slots", "A voltage from 0 to 3.3 V"),
 	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
@@ -275,11 +276,19 @@ pin_of(enum side side, int contact)
 	return atoi(labels[side][contact - 1]);
 }
 
+static int
+voltage_pin(enum side side)
+{
+	return pin_of(side, side == SIDE_LEFT ? 1 : 2);
+}
+
 int
 port_live(enum side side, int port, enum module module)
 {
 	if (port == PORT_PINS)
 		return device_pin_read(pin_of(side, LED)) != -1;
+	if (port == PORT_ADC)
+		return device_voltage(voltage_pin(side)) != -1;
 	return port == PORT_CAMERA ? module == MODULE_CAMERA :
 	    port == PORT_MODULE ? module == MODULE_OTHER :
 	    find_port(port)->works;
@@ -309,6 +318,46 @@ static struct {
 	int open, error, lit, pressed, led, key;
 } pins;
 
+static struct {
+	int open, pin, millivolts;
+} meter;
+
+static int
+look_at_button(struct eqml_ui *ui)
+{
+	const int pressed = pins.open && device_pin_read(pins.key) == 0;
+
+	if (pressed == pins.pressed)
+		return 0;
+	pins.pressed = pressed;
+	(void)eqml_ui_set_int(ui, P(pinPressed), pressed);
+	return 1;
+}
+
+/* A smaller change is noise, and does not need a new picture. */
+#define VOLTAGE_STEP 8
+
+static int
+look_at_voltage(struct eqml_ui *ui)
+{
+	const int now = device_voltage(meter.pin);
+	const int full = now > DEVICE_VOLTAGE_MAX - VOLTAGE_STEP;
+	char text[32];
+
+	if (now == meter.millivolts || (now != -1 && meter.millivolts != -1 &&
+	    abs(now - meter.millivolts) < VOLTAGE_STEP))
+		return 0;
+	meter.millivolts = now;
+	(void)snprintf(text, sizeof(text), now == -1 ?
+	    translate("Slots", "no answer") : full ?
+	    translate("Slots", "2 V or more") :
+	    translate("Slots", "%d.%02d V"), (now + 5) / 1000,
+	    (now + 5) % 1000 / 10);
+	(void)eqml_ui_set_int(ui, P(meterMillivolts), now == -1 ? 0 : now);
+	(void)eqml_ui_set(ui, T(meterText), text);
+	return 1;
+}
+
 void
 slot_reset_pins(void)
 {
@@ -316,8 +365,8 @@ slot_reset_pins(void)
 	(void)device_pin_write(pin_of(SIDE_RIGHT, LED), 1);
 }
 
-int
-slot_open_pins(struct eqml_ui *ui, enum side side)
+static int
+open_pins(struct eqml_ui *ui, enum side side)
 {
 	pins.led = pin_of(side, LED);
 	pins.key = pin_of(side, KEY);
@@ -330,13 +379,32 @@ slot_open_pins(struct eqml_ui *ui, enum side side)
 	(void)eqml_ui_set_int(ui, P(keyPin), pins.key);
 	(void)eqml_ui_set_int(ui, P(pinLit), 0);
 	(void)eqml_ui_set_int(ui, P(pinPressed), 0);
-	(void)slot_look(ui);
+	(void)look_at_button(ui);
 	return pins.open;
 }
 
-void
-slot_close_pins(struct eqml_ui *ui)
+int
+slot_open(struct eqml_ui *ui, enum side side, int port)
 {
+	if (port == PORT_PINS)
+		return open_pins(ui, side);
+	if (port != PORT_ADC)
+		return 0;
+	meter.pin = voltage_pin(side);
+	meter.millivolts = -1;
+	meter.open = 1;
+	(void)eqml_ui_set_int(ui, P(meterPin), meter.pin);
+	meter.open = look_at_voltage(ui);
+	(void)eqml_ui_set_int(ui, P(meterOpen), meter.open);
+	return meter.open;
+}
+
+void
+slot_close(struct eqml_ui *ui)
+{
+	if (meter.open)
+		(void)eqml_ui_set_int(ui, P(meterOpen), 0);
+	meter.open = 0;
 	if (!pins.open)
 		return;
 	pins.open = 0;
@@ -355,13 +423,7 @@ slot_light(struct eqml_ui *ui)
 int
 slot_look(struct eqml_ui *ui)
 {
-	const int pressed = pins.open && device_pin_read(pins.key) == 0;
-
-	if (pressed == pins.pressed)
-		return 0;
-	pins.pressed = pressed;
-	(void)eqml_ui_set_int(ui, P(pinPressed), pressed);
-	return 1;
+	return meter.open ? look_at_voltage(ui) : look_at_button(ui);
 }
 
 int
@@ -521,7 +583,8 @@ int
 slot_show_port(struct eqml_ui *ui, enum side side, int number)
 {
 	const struct port *port = find_port(number);
-	const int closed = number == PORT_PINS && !pins.open;
+	const int closed = (number == PORT_PINS && !pins.open) ||
+	    (number == PORT_ADC && !meter.open);
 
 	if (port->drawing == WIRES && show_wires(ui, side, port) == -1)
 		return -1;
@@ -532,6 +595,8 @@ slot_show_port(struct eqml_ui *ui, enum side side, int number)
 	    eqml_ui_set(ui, T(portNotes),
 	    translate("Slots", port->notes)) == -1 ||
 	    eqml_ui_set(ui, T(portState),
+	    closed && number == PORT_ADC ?
+	    translate("Slots", "no driver yet") :
 	    closed && pins.error == EBUSY ?
 	    translate("Slots", "another driver has these pins") :
 	    closed && pins.error == EPERM ?

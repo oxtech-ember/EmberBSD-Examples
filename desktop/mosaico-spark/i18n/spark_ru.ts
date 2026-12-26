@@ -616,6 +616,30 @@ which needs the same pins.</source>
         <translation>кнопка</translation>
     </message>
     <message>
+        <source>works, /dev/sysmon</source>
+        <translation>работает, /dev/sysmon</translation>
+    </message>
+    <message>
+        <source>It sees 0 to 2 V, and up to 3.3 V is safe.
+For the full turn of 10 kΩ, put 6.8 kΩ
+between 3V and the top.</source>
+        <translation>Видит от 0 до 2 В, до 3,3 В безопасно.
+Для полного хода 10 кОм поставьте 6,8 кОм
+между 3V и верхом.</translation>
+    </message>
+    <message>
+        <source>no answer</source>
+        <translation>нет ответа</translation>
+    </message>
+    <message>
+        <source>2 V or more</source>
+        <translation>2 В и больше</translation>
+    </message>
+    <message>
+        <source>%d.%02d V</source>
+        <translation>%d,%02d В</translation>
+    </message>
+    <message>
         <source>not in /etc/gpio.conf</source>
         <translation>не заданы в /etc/gpio.conf</translation>
     </message>
@@ -662,12 +686,6 @@ Relays and motors need a driver.</source>
     <message>
         <source>bottom</source>
         <translation>низ</translation>
-    </message>
-    <message>
-        <source>At most 3.3 V. The sound uses the CODEC
-pins at the right side.</source>
-        <translation>Не выше 3,3 В. Контакты CODEC справа
-заняты звуком.</translation>
     </message>
     <message>
         <source>Analog output</source>
@@ -846,6 +864,10 @@ with the orange button on top:</source>
     <message>
         <source>Button at pin %1</source>
         <translation>Кнопка на выводе %1</translation>
+    </message>
+    <message>
+        <source>Voltage at pin %1</source>
+        <translation>Напряжение: вывод %1</translation>
     </message>
     <message>
         <source>Connected</source>

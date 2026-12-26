@@ -24,7 +24,7 @@
 #endif
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NEVER UINT64_MAX
-#define LOOK_MS 50		/* at the button of the page about pins */
+#define LOOK_MS 50		/* at the pins of an interface */
 #define N(name) eqml_spark_node_##name
 #define P(name) eqml_spark_property_##name
 #define T(name) eqml_spark_text_##name
@@ -398,9 +398,9 @@ enter(struct eqml_ui *ui, enum page page)
 		    sizeof(s.module_name));
 	s.redraw_at = page == WIFI || page == DEVICE ? s.now + 5000 :
 	    page == SLOT ? s.now + 2000 : NEVER;
-	slot_close_pins(ui);
+	slot_close(ui);
 	s.look_at = NEVER;
-	if (page == PORT && s.port == PORT_PINS && slot_open_pins(ui, s.side))
+	if (page == PORT && slot_open(ui, s.side, s.port))
 		s.look_at = s.now + LOOK_MS;
 }
 
@@ -430,7 +430,7 @@ settings_close(struct eqml_ui *ui)
 {
 	forget_password(ui);
 	wifi_forget_request();
-	slot_close_pins(ui);
+	slot_close(ui);
 	s.redraw_at = s.look_at = NEVER;
 	s.changed = 0;
 	s.page = CLOSED;
