@@ -97,7 +97,9 @@ and of the answers from a table with notes. There are no sound files. A rising s
 means on, open or good, and a falling sound means the opposite. A new sound replaces
 the last one. The speaker stays open for 1.5 s after a sound, then the amplifier can
 go off. The microphone gets the audio device alone: no sound plays while it records.
-You can turn the sounds off on the page *Голос и характер*. The host test is
+The page *Громкость и звуки* has their volume and a switch for each of the 12 kinds in
+`sound.h`. A switch plays its sound when you turn it on. The sounds of the touches, the
+keyboard and the switches are off until you turn them on. The host test is
 `test-sound.py`.
 
 `status_power()` reads the gauge each second, and every 3 s at rest. When you connect
@@ -119,7 +121,8 @@ Touch the gear on the main page.
 | --- | --- |
 | Wi-Fi | scan, password, connection, address |
 | Глаза и уши (eyes and ears) | the switches of the camera, the microphone and the motion; the permission before a recording leaves the device |
-| Голос и характер (voice and character) | spoken answers, volume, sounds, humor |
+| Голос и характер (voice and character) | spoken answers, humor |
+| Громкость и звуки (volume and sounds) | the total volume, the volume of the sounds, a switch for each kind of sound |
 | Оранжевая кнопка (orange button) | a question, a picture or the screen |
 | Чем думает (mind) | model, key, network, clock |
 | Язык (language) | Russian or English, see [Languages](#languages) |

@@ -31,8 +31,9 @@ Rectangle {
     readonly property int pageLanguage: 9
     readonly property int pageScreen: 10
     readonly property int pageDevice: 11
-    readonly property int pageSlot: 12
-    readonly property int pagePort: 13
+    readonly property int pageSounds: 12
+    readonly property int pageSlot: 13
+    readonly property int pagePort: 14
     // The progress of a new connection.
     property int joinState: 0
     readonly property int joined: 2
@@ -56,7 +57,9 @@ Rectangle {
     property bool microphone: true
     property bool askOutside: true
     property bool motion: true
-    property bool sounds: true
+    // One bit for each kind of sound, see enum sound_kind.
+    property int soundKinds: 0
+    property int soundLevel: 0
     property bool aloud: true
     property int volume: 0
     property int humor: 0
@@ -157,6 +160,7 @@ Rectangle {
     signal join()
     signal answer(bool yes)
     signal toggle(int what)
+    signal toggleSound(int kind)
     signal slide(int what, int to)
     signal slid(int what)
     signal choose(int what, int which)

@@ -27,6 +27,11 @@ Item {
             onClicked: app.openPage(app.pageVoice)
         }
         MenuRow {
+            icon: "art/icon-note-orange.png"; title: qsTr("Volume and sounds", "title")
+            value: app.soundLevel == 0 ? qsTr("Volume %1 % · no sounds").arg(app.volume) : qsTr("Volume %1 % · sounds %2 %").arg(app.volume).arg(app.soundLevel)
+            onClicked: app.openPage(app.pageSounds)
+        }
+        MenuRow {
             icon: "art/icon-button-orange.png"; title: qsTr("Orange button", "title")
             value: app.buttonJob == 2 ? qsTr("Turns the screen off") : app.buttonJob == 1 ? qsTr("Takes a photo") : qsTr("Listens to a question")
             onClicked: app.openPage(app.pageButton)
@@ -148,13 +153,31 @@ Item {
     ListPage {
         id: voice; number: app.pageVoice; title: qsTr("Voice and character", "title")
         ToggleRow { title: qsTr("Answer aloud"); on: app.aloud; value: app.aloud ? qsTr("The text stays on the screen") : qsTr("Only text"); onToggled: app.toggle(3) }
-        SliderRow { title: qsTr("Volume"); value: app.volume; onMoved: (to) => app.slide(0, to); onDone: app.slid(0) }
-        ToggleRow { title: qsTr("Sounds"); on: app.sounds; value: app.sounds ? qsTr("Touches and the charger have a sound") : qsTr("I make no sound of my own"); onToggled: app.toggle(5) }
         SliderRow { title: qsTr("Humor"); value: app.humor; onMoved: (to) => app.slide(1, to); onDone: app.slid(1) }
         Note {
             text: app.humor == 0 ? qsTr("Facts, numbers, silence.") : app.humor < 50 ? qsTr("I joke rarely, and never about you.") :
                 app.humor < 90 ? qsTr("A warning: I enjoy this.") : qsTr("This was your choice.")
         }
+    }
+
+    ListPage {
+        id: sounds; number: app.pageSounds; title: qsTr("Volume and sounds", "title")
+        SliderRow { title: qsTr("Total volume"); value: app.volume; onMoved: (to) => app.slide(0, to); onDone: app.slid(0) }
+        SliderRow { title: qsTr("Volume of the sounds"); value: app.soundLevel; onMoved: (to) => app.slide(3, to); onDone: app.slid(3) }
+        Note { text: app.soundLevel == 0 ? qsTr("Only the voice, no sounds.") : qsTr("The total volume also changes the voice.\nBelow, turn each sound on or off.") }
+        // The numbers are those of enum sound_kind.
+        SoundRow { title: qsTr("Charger"); kind: 0; bit: 1 }
+        SoundRow { title: qsTr("Low battery"); kind: 1; bit: 2 }
+        SoundRow { title: qsTr("Answer is ready"); kind: 2; bit: 4 }
+        SoundRow { title: qsTr("Question is sent"); kind: 3; bit: 8 }
+        SoundRow { title: qsTr("Errors"); kind: 4; bit: 16 }
+        SoundRow { title: qsTr("Camera shutter"); kind: 5; bit: 32 }
+        SoundRow { title: qsTr("Connectors"); kind: 6; bit: 64 }
+        SoundRow { title: qsTr("Greeting at start"); kind: 7; bit: 128 }
+        SoundRow { title: qsTr("Reactions of Spark"); kind: 8; bit: 256 }
+        SoundRow { title: qsTr("Touches"); kind: 9; bit: 512 }
+        SoundRow { title: qsTr("Keyboard"); kind: 10; bit: 1024 }
+        SoundRow { title: qsTr("Switches"); kind: 11; bit: 2048 }
     }
 
     ListPage {

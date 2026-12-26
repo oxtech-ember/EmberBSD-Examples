@@ -73,6 +73,19 @@ static const struct note sounds[SOUND_COUNT][NOTES] = {
 	    { 110, 170, 659, 988, 36, SOFT } }
 };
 
+static const uint8_t kinds[SOUND_COUNT] = {
+	[SOUND_TAP] = KIND_TOUCH, [SOUND_KEY] = KIND_KEY,
+	[SOUND_OPEN] = KIND_TOUCH, [SOUND_BACK] = KIND_TOUCH,
+	[SOUND_ON] = KIND_SWITCH, [SOUND_OFF] = KIND_SWITCH,
+	[SOUND_HELLO] = KIND_HELLO, [SOUND_PLUG] = KIND_CHARGER,
+	[SOUND_UNPLUG] = KIND_CHARGER, [SOUND_LOW] = KIND_LOW,
+	[SOUND_ATTACH] = KIND_SLOTS, [SOUND_FREE] = KIND_SLOTS,
+	[SOUND_SHUTTER] = KIND_SHUTTER, [SOUND_SEND] = KIND_SEND,
+	[SOUND_ANSWER] = KIND_ANSWER, [SOUND_FAIL] = KIND_FAIL,
+	[SOUND_BOOP] = KIND_SPARK, [SOUND_DIZZY] = KIND_SPARK,
+	[SOUND_PEEK] = KIND_SPARK, [SOUND_HEY] = KIND_SPARK
+};
+
 static struct {
 	int fd;
 	uint64_t finish;
@@ -159,15 +172,18 @@ sound_stop(void)
 	device_silence(speaker.fd);
 	(void)close(speaker.fd);
 	speaker.fd = -1;
+	speaker.finish = 0;
 }
 
-void
-sound_play(enum sound which)
+static void
+start(enum sound which)
 {
+	/* The ear hears half of the power as only a little less. */
+	const int32_t level = settings.sound_level * settings.sound_level;
 	int16_t *samples;
 	unsigned int length;
 
-	if (!settings.sounds)
+	if (level == 0)
 		return;
 	if (speaker.fd == -1 && (speaker.fd = device_beeper(SOUND_RATE)) == -1)
 		return;
@@ -175,6 +191,8 @@ sound_play(enum sound which)
 	if (samples == NULL)
 		return;
 	length = sound_make(which, samples);
+	for (unsigned int i = 0; i < length; i++)
+		samples[i] = (int16_t)(samples[i] * level / 10000);
 	if (now_ms() < speaker.finish)
 		device_silence(speaker.fd);
 	/* The buffer of the device has room for more than one sound. */
@@ -182,6 +200,23 @@ sound_play(enum sound which)
 		sound_stop();
 	speaker.finish = now_ms() + length * 1000 / SOUND_RATE;
 	free(samples);
+}
+
+void
+sound_play(enum sound which)
+{
+	if ((settings.sound_kinds >> kinds[which] & 1) != 0)
+		start(which);
+}
+
+void
+sound_show(enum sound_kind kind)
+{
+	for (int i = 0; i < SOUND_COUNT; i++)
+		if (kinds[i] == kind) {
+			start((enum sound)i);
+			break;
+		}
 }
 
 int

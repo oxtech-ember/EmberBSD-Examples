@@ -53,7 +53,23 @@ int main(void) {
     }
     sound_play(SOUND_TAP);
     assert(opened == 0 && sound_wait() == -1);
-    settings.sounds = 1;
+    /* The level 0 is silent. */
+    settings.sound_kinds = SOUND_ALL;
+    sound_play(SOUND_TAP);
+    assert(opened == 0);
+    settings.sound_level = 50;
+    settings.sound_kinds = 1 << KIND_CHARGER;
+    sound_play(SOUND_TAP);
+    assert(opened == 0);
+    /* Each kind has a sound for the settings, also while it is off. */
+    for (int i = 0; i < KIND_COUNT; i++) {
+        sound_show((enum sound_kind)i);
+        assert(sound_wait() > 0);
+        sound_stop();
+    }
+    assert(opened == KIND_COUNT);
+    opened = silent = 0;
+    settings.sound_kinds = SOUND_ALL;
     /* The speaker stays open for the next sound, which ends this one. */
     sound_play(SOUND_HELLO);
     now_ms += 100;

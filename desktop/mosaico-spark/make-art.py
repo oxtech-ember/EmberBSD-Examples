@@ -147,6 +147,10 @@ def icon(c, kind, x, y, size, color, width=1.9, extra=False):
         for q in (3.6, 7):
             c.arc(12.5, 12, q, -0.8, 0.8)
             c.stroke()
+    elif kind == "note":
+        circle(7, 17.5, 2.6)
+        circle(17, 15.5, 2.6)
+        poly((9.6, 17.5), (9.6, 6.5), (19.6, 4.5), (19.6, 15.5))
     elif kind == "battery":
         box(2.5, 7.5, 16.5, 9, 2.2)
         poly((21.5, 10.8), (21.5, 13.2))
@@ -355,7 +359,7 @@ for kind, *colors in (("back", CREAM), ("next", MUTED), ("wifi", ORANGE, MINT, C
                       ("eye", ORANGE, MUTED), ("eye-off", MUTED), ("camera", ORANGE, CREAM), ("sun", ORANGE),
                       ("speaker", ORANGE, CREAM), ("battery", ORANGE, CREAM), ("mind", ORANGE, CREAM), ("erase", CREAM),
                       ("shift", CREAM, INK), ("check", MINT), ("chip", ORANGE, CREAM), ("plug", ORANGE, CREAM), ("warning", ORANGE),
-                      ("button", ORANGE, CREAM), ("globe", ORANGE)):
+                      ("button", ORANGE, CREAM), ("globe", ORANGE), ("note", ORANGE)):
     for color in colors:
         word = {ORANGE: "orange", CREAM: "cream", MUTED: "muted", MINT: "mint", INK: "ink"}[color]
         clear(f"icon-{kind}-{word}", 28, 28, lambda c: icon(c, kind, 0, 0, 28, color))

@@ -113,16 +113,83 @@
 <context>
     <name>Settings</name>
     <message>
-        <source>Sounds</source>
-        <translation>Звуки</translation>
+        <source>Volume and sounds</source>
+        <comment>title</comment>
+        <translation>Громкость и звуки</translation>
     </message>
     <message>
-        <source>Touches and the charger have a sound</source>
-        <translation>Касания и зарядка со звуком</translation>
+        <source>Total volume</source>
+        <translation>Общая громкость</translation>
     </message>
     <message>
-        <source>I make no sound of my own</source>
-        <translation>Касания и зарядка без звука</translation>
+        <source>Volume %1 % · no sounds</source>
+        <translation>Громкость %1 % · без звуков</translation>
+    </message>
+    <message>
+        <source>Volume %1 % · sounds %2 %</source>
+        <translation>Громкость %1 % · звуки %2 %</translation>
+    </message>
+    <message>
+        <source>Only the voice, no sounds.</source>
+        <translation>Только голос, без звуков.</translation>
+    </message>
+    <message>
+        <source>The total volume also changes the voice.
+Below, turn each sound on or off.</source>
+        <translation>Общая громкость меняет и голос.
+Ниже можно выключить каждый звук.</translation>
+    </message>
+    <message>
+        <source>Charger</source>
+        <translation>Зарядка</translation>
+    </message>
+    <message>
+        <source>Low battery</source>
+        <translation>Батарея садится</translation>
+    </message>
+    <message>
+        <source>Answer is ready</source>
+        <translation>Ответ готов</translation>
+    </message>
+    <message>
+        <source>Question is sent</source>
+        <translation>Вопрос отправлен</translation>
+    </message>
+    <message>
+        <source>Errors</source>
+        <translation>Ошибки</translation>
+    </message>
+    <message>
+        <source>Camera shutter</source>
+        <translation>Затвор камеры</translation>
+    </message>
+    <message>
+        <source>Connectors</source>
+        <translation>Модули по бокам</translation>
+    </message>
+    <message>
+        <source>Greeting at start</source>
+        <translation>Приветствие при запуске</translation>
+    </message>
+    <message>
+        <source>Reactions of Spark</source>
+        <translation>Реакции Spark</translation>
+    </message>
+    <message>
+        <source>Touches</source>
+        <translation>Касания</translation>
+    </message>
+    <message>
+        <source>Keyboard</source>
+        <translation>Клавиатура</translation>
+    </message>
+    <message>
+        <source>Switches</source>
+        <translation>Переключатели</translation>
+    </message>
+    <message>
+        <source>Volume of the sounds</source>
+        <translation>Громкость звуков</translation>
     </message>
     <message>
         <source>Always on</source>
@@ -360,10 +427,6 @@ and join it after a restart?</source>
     <message>
         <source>Only text</source>
         <translation>Только текст</translation>
-    </message>
-    <message>
-        <source>Volume</source>
-        <translation>Громкость</translation>
     </message>
     <message>
         <source>Humor</source>

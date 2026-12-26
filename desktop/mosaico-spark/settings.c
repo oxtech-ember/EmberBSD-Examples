@@ -35,7 +35,7 @@
 
 /* The numbers of the pages and of joinState in Spark.qml. */
 enum page { CLOSED, MENU, WIFI, PASSWORD, JOIN, VOICE, SENSES, BUTTON, MIND,
-	LANGUAGE, SCREEN, DEVICE, SLOT, PORT };
+	LANGUAGE, SCREEN, DEVICE, SOUNDS, SLOT, PORT };
 enum { SAVED = WIFI_REFUSED + 1, NOT_SAVED };
 /* Settings.qml counts on these numbers. */
 _Static_assert(WIFI_JOINING == 1 && WIFI_JOINED == 2 && WIFI_REFUSED == 3 &&
@@ -43,7 +43,7 @@ _Static_assert(WIFI_JOINING == 1 && WIFI_JOINED == 2 && WIFI_REFUSED == 3 &&
 
 struct settings settings = { .camera = 1, .microphone = 1, .ask_outside = 1,
     .aloud = 1, .volume = 67, .humor = 40, .brightness = 100, .sleep = 2,
-    .sounds = 1, .motion = 1,
+    .sound_level = 40, .sound_kinds = SOUND_KINDS, .motion = 1,
     .slots = { PORT_CAMERA, PORT_NONE } };
 static const struct {
 	const char *name;
@@ -61,7 +61,8 @@ static const struct {
 	{ "brightness", &settings.brightness, 100 },
 	{ "sleep", &settings.sleep, 3 }, { "rest", &settings.rest, REST_DARK },
 	{ "motion", &settings.motion, 1 },
-	{ "sounds", &settings.sounds, 1 },
+	{ "sound-level", &settings.sound_level, 100 },
+	{ "sound-kinds", &settings.sound_kinds, SOUND_ALL },
 	{ "language", &settings.language, LANGUAGE_COUNT - 1 }
 };
 static const char *const languages[LANGUAGE_COUNT] = {
@@ -327,7 +328,9 @@ show(struct eqml_ui *ui)
 		{ P(canDim), !s.no_brightness },
 		{ P(brightness), settings.brightness },
 		{ P(sleep), settings.sleep }, { P(rest), settings.rest },
-		{ P(motion), settings.motion }, { P(sounds), settings.sounds },
+		{ P(motion), settings.motion },
+		{ P(soundLevel), settings.sound_level },
+		{ P(soundKinds), settings.sound_kinds },
 		{ P(ready), s.ready },
 		{ P(clockSet), device_clock_set() }, { P(side), s.side },
 		{ P(module), s.module },
@@ -399,6 +402,7 @@ enter(struct eqml_ui *ui, enum page page)
 		[SENSES] = N(pages_senses_list), [BUTTON] = N(pages_button_list),
 		[MIND] = N(pages_mind_list), [LANGUAGE] = N(pages_speech_list),
 		[SCREEN] = N(pages_light_list), [DEVICE] = N(pages_device_list),
+		[SOUNDS] = N(pages_sounds_list),
 		[SLOT] = N(slotPages_slot_list), [PORT] = N(slotPages_port_list) };
 
 	/* A page has a smaller number than the pages that it opens. */
@@ -578,8 +582,7 @@ static void
 toggle(struct eqml_ui *ui)
 {
 	int *const targets[] = { &settings.camera, &settings.microphone,
-	    &settings.ask_outside, &settings.aloud, &settings.motion,
-	    &settings.sounds };
+	    &settings.ask_outside, &settings.aloud, &settings.motion };
 	int *target = targets[eqml_ui_argument(ui, 0)];
 
 	*target = !*target;
@@ -587,13 +590,25 @@ toggle(struct eqml_ui *ui)
 	save();
 }
 
-enum { VOLUME, HUMOR, BRIGHTNESS };
+static void
+toggle_sound(struct eqml_ui *ui)
+{
+	const int kind = eqml_ui_argument(ui, 0);
+
+	settings.sound_kinds ^= 1 << kind;
+	if ((settings.sound_kinds >> kind & 1) != 0)
+		sound_show((enum sound_kind)kind);
+	save();
+}
+
+enum { VOLUME, HUMOR, BRIGHTNESS, SOUND_LEVEL };
 
 static void
 slide(struct eqml_ui *ui)
 {
 	int *const targets[] = { [VOLUME] = &settings.volume,
-	    [HUMOR] = &settings.humor, [BRIGHTNESS] = &settings.brightness };
+	    [HUMOR] = &settings.humor, [BRIGHTNESS] = &settings.brightness,
+	    [SOUND_LEVEL] = &settings.sound_level };
 	const int what = eqml_ui_argument(ui, 0);
 
 	*targets[what] = eqml_ui_argument(ui, 1);
@@ -604,10 +619,12 @@ slide(struct eqml_ui *ui)
 static void
 slid(struct eqml_ui *ui)
 {
-	if (eqml_ui_argument(ui, 0) == VOLUME) {
+	const int what = eqml_ui_argument(ui, 0);
+
+	if (what == VOLUME)
 		(void)device_volume(settings.volume);
-		sound_play(SOUND_ON);
-	}
+	if (what == VOLUME || what == SOUND_LEVEL)
+		sound_show(KIND_ANSWER);
 	save();
 }
 
@@ -670,6 +687,7 @@ settings_signal(struct eqml_ui *ui, const char *name, uint64_t now)
 		{ "chooseNetwork", choose_network }, { "type", type },
 		{ "erase", erase }, { "revealPassword", reveal },
 		{ "join", join }, { "answer", answer }, { "toggle", toggle },
+		{ "toggleSound", toggle_sound },
 		{ "slide", slide }, { "slid", slid }, { "choose", choose },
 		{ "restart", restart }, { "showPort", show_port },
 		{ "attach", attach }, { "light", slot_light }
