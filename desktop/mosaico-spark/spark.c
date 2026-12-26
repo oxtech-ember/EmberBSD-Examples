@@ -219,8 +219,8 @@ look_at_slots(void)
 		    port == PORT_MODULE ? slot_module(side, name,
 		    sizeof(name)) : MODULE_NONE;
 
-		if (status_slot(spark.ui, side, port, port_live(port,
-		    module)) == -1)
+		if (status_slot(spark.ui, side, port, port_live(side,
+		    port, module)) == -1)
 			spark.error = 1;
 	}
 	spark.slots_at = spark.now + SLOTS_MS;
@@ -492,6 +492,7 @@ program_start(struct eqml_ui *ui)
 	/* Spark can end before it reads all of its input. */
 	(void)signal(SIGPIPE, SIG_IGN);
 	settings_load();
+	slot_reset_pins();
 	/* A small movement of a finger is still a touch here: 2 mm. */
 	eqml_ui_set_drag_distance(ui, 24);
 	if (eqml_ui_retranslate(ui) == -1)
@@ -618,6 +619,7 @@ program_stop(void)
 {
 	wifi_stop();
 	talk_stop();
+	slot_close_pins(spark.ui);
 	/* The panel keeps its brightness for the next program. */
 	if (spark.asleep)
 		(void)device_brightness(settings.brightness);

@@ -24,6 +24,7 @@
 #endif
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NEVER UINT64_MAX
+#define LOOK_MS 50		/* at the button of the page about pins */
 #define N(name) eqml_spark_node_##name
 #define P(name) eqml_spark_property_##name
 #define T(name) eqml_spark_text_##name
@@ -64,7 +65,7 @@ static const uint64_t sleep_ms[] = { 60000, 300000, 900000, 0 };
 
 static struct {
 	enum page page;
-	uint64_t now, redraw_at;
+	uint64_t now, redraw_at, look_at;
 	int changed;		/* the properties are old */
 	/* The networks on the screen, without the current one. */
 	struct wifi_network rows[ROWS];
@@ -79,7 +80,7 @@ static struct {
 	enum module module;
 	char module_name[33];
 	int leave, failed;
-} s = { .redraw_at = NEVER };
+} s = { .redraw_at = NEVER, .look_at = NEVER };
 
 const char *
 settings_language(void)
@@ -397,6 +398,10 @@ enter(struct eqml_ui *ui, enum page page)
 		    sizeof(s.module_name));
 	s.redraw_at = page == WIFI || page == DEVICE ? s.now + 5000 :
 	    page == SLOT ? s.now + 2000 : NEVER;
+	slot_close_pins(ui);
+	s.look_at = NEVER;
+	if (page == PORT && s.port == PORT_PINS && slot_open_pins(ui, s.side))
+		s.look_at = s.now + LOOK_MS;
 }
 
 static void
@@ -425,7 +430,8 @@ settings_close(struct eqml_ui *ui)
 {
 	forget_password(ui);
 	wifi_forget_request();
-	s.redraw_at = NEVER;
+	slot_close_pins(ui);
+	s.redraw_at = s.look_at = NEVER;
 	s.changed = 0;
 	s.page = CLOSED;
 	number(ui, P(page), CLOSED);
@@ -636,7 +642,7 @@ settings_signal(struct eqml_ui *ui, const char *name, uint64_t now)
 		{ "join", join }, { "answer", answer }, { "toggle", toggle },
 		{ "slide", slide }, { "slid", slid }, { "choose", choose },
 		{ "restart", restart }, { "showPort", show_port },
-		{ "attach", attach }
+		{ "attach", attach }, { "light", slot_light }
 	};
 
 	for (size_t i = 0; i < COUNT(signals); i++) {
@@ -659,19 +665,21 @@ settings_left(void)
 int
 settings_wait(uint64_t now)
 {
+	const uint64_t next = s.redraw_at < s.look_at ? s.redraw_at : s.look_at;
 	int timeout = wifi_wait(now);
 
-	if (s.changed || s.redraw_at <= now)
+	if (s.changed || next <= now)
 		return 0;
-	if (s.redraw_at != NEVER &&
-	    (timeout < 0 || s.redraw_at - now < (uint64_t)timeout))
-		timeout = (int)(s.redraw_at - now);
+	if (next != NEVER && (timeout < 0 || next - now < (uint64_t)timeout))
+		timeout = (int)(next - now);
 	return timeout;
 }
 
 int
 settings_work(struct eqml_ui *ui, uint64_t now)
 {
+	int looked = 0;
+
 	s.now = now;
 	if (now >= s.redraw_at) {
 		if (s.page == SLOT) {
@@ -686,8 +694,12 @@ settings_work(struct eqml_ui *ui, uint64_t now)
 	}
 	if (wifi_work(now))
 		s.changed = 1;
+	if (now >= s.look_at) {
+		s.look_at = now + LOOK_MS;
+		looked = slot_look(ui);
+	}
 	if (!s.changed)
-		return 0;
+		return looked;
 	s.changed = 0;
 	show(ui);
 	return s.failed ? -1 : 1;

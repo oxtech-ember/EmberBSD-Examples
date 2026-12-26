@@ -84,6 +84,12 @@ Rectangle {
     property string portState
     property bool portWorks: false
     property bool portUsed: false
+    // The LED and the button of the page about the digital pins.
+    property bool pinsOpen: false
+    property int ledPin: 0
+    property int keyPin: 0
+    property bool pinLit: false
+    property bool pinPressed: false
     // What the slots have on the main page. The tag is empty for a free slot.
     property string leftTag
     property string rightTag
@@ -144,6 +150,7 @@ Rectangle {
     signal restart()
     signal showPort(int row)
     signal attach()
+    signal light()
     // From the conversation.
     signal pickQuestion(int row)
     signal talkNext()

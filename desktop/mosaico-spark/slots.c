@@ -6,6 +6,7 @@
 
 #include <dev/i2c/i2c_io.h>
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,12 +14,15 @@
 #include <unistd.h>
 
 #include "colors.h"
+#include "device.h"
 #include "mosaico-spark.h"
 #include "slots.h"
 #include "translate.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define PINS 20
+#define LED 11			/* the contacts of the page about pins */
+#define KEY 12
 #define BOTH (1U << SIDE_LEFT | 1U << SIDE_RIGHT)
 
 /* The memory of a module: the first section of the description, version 1, in
@@ -173,15 +177,21 @@ static const struct port {
 	    "which needs the same pins.") },
 	{ QT_TRANSLATE_NOOP("Slots", "Digital pins"), "GPIO",
 	    QT_TRANSLATE_NOOP("Slots", "Buttons, LEDs, relays"),
-	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
-	    0, ICON_BUTTON, BOTH, WIRES, QT_TRANSLATE_NOOP("Slots", "LED"),
-	    { { { 11, MINT, QT_TRANSLATE_NOOP("Slots", "330 Ω, +") },
-	    { 20, MUTED, "−" } },
-	    { { 11, MINT, QT_TRANSLATE_NOOP("Slots", "330 Ω, +") },
-	    { 20, MUTED, "−" } } },
+	    QT_TRANSLATE_NOOP("Slots", "works, /dev/gpio0"),
+	    1, ICON_BUTTON, BOTH, WIRES,
+	    QT_TRANSLATE_NOOP("Slots", "LED, button"),
+	    { { { 19, ORANGE, "3.3 V" },
+	    { LED, MINT, QT_TRANSLATE_NOOP("Slots", "LED, 330 Ω") },
+	    { KEY, SKY, QT_TRANSLATE_NOOP("Slots", "button") },
+	    { 20, MUTED, "GND" } },
+	    { { 19, ORANGE, "3.3 V" },
+	    { LED, MINT, QT_TRANSLATE_NOOP("Slots", "LED, 330 Ω") },
+	    { KEY, SKY, QT_TRANSLATE_NOOP("Slots", "button") },
+	    { 20, MUTED, "GND" } } },
 	    QT_TRANSLATE_NOOP("Slots",
-	    "Use the pins with numbers, but not 0, 1\n"
-	    "and 39. Relays and motors need a driver.") },
+	    "The LED with 330 Ω is between 3V and the\n"
+	    "pin, the button between the pin and GND.\n"
+	    "Relays and motors need a driver.") },
 	{ QT_TRANSLATE_NOOP("Slots", "Analog input"), "ADC",
 	    QT_TRANSLATE_NOOP("Slots", "Measure a voltage"),
 	    QT_TRANSLATE_NOOP("Slots", "no driver yet"),
@@ -258,9 +268,18 @@ port_tag(int port)
 	return translate("Slots", find_port(port)->tag);
 }
 
-int
-port_live(int port, enum module module)
+/* The number of the processor for a contact with a number on the case. */
+static int
+pin_of(enum side side, int contact)
 {
+	return atoi(labels[side][contact - 1]);
+}
+
+int
+port_live(enum side side, int port, enum module module)
+{
+	if (port == PORT_PINS)
+		return device_pin_read(pin_of(side, LED)) != -1;
 	return port == PORT_CAMERA ? module == MODULE_CAMERA :
 	    port == PORT_MODULE ? module == MODULE_OTHER :
 	    find_port(port)->works;
@@ -284,6 +303,65 @@ const struct eqml_bitmap *
 port_tab_icon(int port)
 {
 	return picture(N(tabIcons_item), eqml_spark_step_tabIcons, port);
+}
+
+static struct {
+	int open, error, lit, pressed, led, key;
+} pins;
+
+void
+slot_reset_pins(void)
+{
+	(void)device_pin_write(pin_of(SIDE_LEFT, LED), 1);
+	(void)device_pin_write(pin_of(SIDE_RIGHT, LED), 1);
+}
+
+int
+slot_open_pins(struct eqml_ui *ui, enum side side)
+{
+	pins.led = pin_of(side, LED);
+	pins.key = pin_of(side, KEY);
+	pins.lit = pins.pressed = 0;
+	pins.open = device_pin_write(pins.led, 1) == 0 &&
+	    device_pin_write(pins.key, 1) == 0;
+	pins.error = pins.open ? 0 : errno;
+	(void)eqml_ui_set_int(ui, P(pinsOpen), pins.open);
+	(void)eqml_ui_set_int(ui, P(ledPin), pins.led);
+	(void)eqml_ui_set_int(ui, P(keyPin), pins.key);
+	(void)eqml_ui_set_int(ui, P(pinLit), 0);
+	(void)eqml_ui_set_int(ui, P(pinPressed), 0);
+	(void)slot_look(ui);
+	return pins.open;
+}
+
+void
+slot_close_pins(struct eqml_ui *ui)
+{
+	if (!pins.open)
+		return;
+	pins.open = 0;
+	(void)device_pin_write(pins.led, 1);
+	(void)eqml_ui_set_int(ui, P(pinsOpen), 0);
+}
+
+void
+slot_light(struct eqml_ui *ui)
+{
+	if (pins.open && device_pin_write(pins.led, pins.lit) == 0)
+		pins.lit = !pins.lit;
+	(void)eqml_ui_set_int(ui, P(pinLit), pins.lit);
+}
+
+int
+slot_look(struct eqml_ui *ui)
+{
+	const int pressed = pins.open && device_pin_read(pins.key) == 0;
+
+	if (pressed == pins.pressed)
+		return 0;
+	pins.pressed = pressed;
+	(void)eqml_ui_set_int(ui, P(pinPressed), pressed);
+	return 1;
 }
 
 int
@@ -443,14 +521,21 @@ int
 slot_show_port(struct eqml_ui *ui, enum side side, int number)
 {
 	const struct port *port = find_port(number);
+	const int closed = number == PORT_PINS && !pins.open;
 
 	if (port->drawing == WIRES && show_wires(ui, side, port) == -1)
 		return -1;
 	return eqml_ui_set_int(ui, P(plan), (int)port->drawing) == -1 ||
-	    eqml_ui_set_int(ui, P(portWorks), port->works) == -1 ||
+	    eqml_ui_set_int(ui, P(portWorks), port->works &&
+	    !closed) == -1 ||
 	    eqml_ui_set(ui, T(portName), translate("Slots", port->name)) == -1 ||
 	    eqml_ui_set(ui, T(portNotes),
 	    translate("Slots", port->notes)) == -1 ||
 	    eqml_ui_set(ui, T(portState),
+	    closed && pins.error == EBUSY ?
+	    translate("Slots", "another driver has these pins") :
+	    closed && pins.error == EPERM ?
+	    translate("Slots", "not in /etc/gpio.conf") :
+	    closed ? translate("Slots", "there is no /dev/gpio0") :
 	    translate("Slots", port->state)) == -1 ? -1 : 0;
 }

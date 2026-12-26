@@ -4,6 +4,7 @@
 #include <sys/types.h>
 #include <sys/audioio.h>
 #include <sys/envsys.h>
+#include <sys/gpio.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/utsname.h>
@@ -13,6 +14,7 @@
 
 #include <net/if.h>
 
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
@@ -258,6 +260,36 @@ void
 device_silence(int fd)
 {
 	(void)ioctl(fd, AUDIO_FLUSH);
+}
+
+static int
+pin_request(unsigned long request, void *data)
+{
+	const int fd = open("/dev/gpio0", O_RDWR | O_CLOEXEC);
+	int error;
+
+	if (fd == -1)
+		return -1;
+	error = ioctl(fd, request, data) == -1 ? errno : 0;
+	(void)close(fd);
+	errno = error;
+	return error == 0 ? 0 : -1;
+}
+
+int
+device_pin_read(int pin)
+{
+	struct gpio_req request = { .gp_pin = pin };
+
+	return pin_request(GPIOREAD, &request) == -1 ? -1 : request.gp_value;
+}
+
+int
+device_pin_write(int pin, int level)
+{
+	struct gpio_req request = { .gp_pin = pin, .gp_value = level };
+
+	return pin_request(GPIOWRITE, &request);
 }
 
 int

@@ -600,26 +600,48 @@ which needs the same pins.</source>
         <translation>Кнопки, светодиоды, реле</translation>
     </message>
     <message>
+        <source>works, /dev/gpio0</source>
+        <translation>работает, /dev/gpio0</translation>
+    </message>
+    <message>
+        <source>LED, button</source>
+        <translation>LED, кнопка</translation>
+    </message>
+    <message>
+        <source>LED, 330 Ω</source>
+        <translation>LED, 330 Ω</translation>
+    </message>
+    <message>
+        <source>button</source>
+        <translation>кнопка</translation>
+    </message>
+    <message>
+        <source>not in /etc/gpio.conf</source>
+        <translation>не заданы в /etc/gpio.conf</translation>
+    </message>
+    <message>
+        <source>there is no /dev/gpio0</source>
+        <translation>нет /dev/gpio0</translation>
+    </message>
+    <message>
         <source>no driver yet</source>
         <translation>драйвера пока нет</translation>
     </message>
     <message>
-        <source>LED</source>
-        <translation>Светодиод</translation>
-    </message>
-    <message>
-        <source>330 Ω, +</source>
-        <translation>330 Ом, +</translation>
-    </message>
-    <message>
-        <source>Use the pins with numbers, but not 0, 1
-and 39. Relays and motors need a driver.</source>
-        <translation>Подойдут контакты с номерами, кроме 0, 1
-и 39. Реле и моторы — через ключ.</translation>
+        <source>another driver has these pins</source>
+        <translation>выводы заняты другим драйвером</translation>
     </message>
     <message>
         <source>Analog input</source>
         <translation>Аналоговый вход</translation>
+    </message>
+    <message>
+        <source>The LED with 330 Ω is between 3V and the
+pin, the button between the pin and GND.
+Relays and motors need a driver.</source>
+        <translation>LED с резистором 330 Ω — между 3V
+и выводом, кнопка — между выводом и GND.
+Реле и моторам нужен ключ.</translation>
     </message>
     <message>
         <source>Measure a voltage</source>
@@ -800,6 +822,30 @@ with the orange button on top:</source>
     <message>
         <source>Now: </source>
         <translation>Сейчас: </translation>
+    </message>
+    <message>
+        <source>LED at pin %1</source>
+        <translation>Светодиод на выводе %1</translation>
+    </message>
+    <message>
+        <source>on, the pin is at GND</source>
+        <translation>горит, вывод замкнут на GND</translation>
+    </message>
+    <message>
+        <source>off</source>
+        <translation>погашен</translation>
+    </message>
+    <message>
+        <source>pressed, the pin is at GND</source>
+        <translation>нажата, вывод на GND</translation>
+    </message>
+    <message>
+        <source>not pressed</source>
+        <translation>не нажата</translation>
+    </message>
+    <message>
+        <source>Button at pin %1</source>
+        <translation>Кнопка на выводе %1</translation>
     </message>
     <message>
         <source>Connected</source>

@@ -58,6 +58,17 @@ Item {
             SmallText { text: qsTr("Now: ") }
             SmallText { text: app.portState; color: app.portWorks ? app.mint : app.sand }
         }
+        ToggleRow {
+            visible: app.pinsOpen; title: qsTr("LED at pin %1").arg(app.ledPin); on: app.pinLit
+            value: app.pinLit ? qsTr("on, the pin is at GND") : qsTr("off")
+            onToggled: app.light()
+        }
+        Rectangle {
+            x: 28; width: 424; height: 76; radius: 18; color: app.card; visible: app.pinsOpen
+            BoldText { x: 20; y: 15; width: 310; elide: Text.ElideRight; text: qsTr("Button at pin %1").arg(app.keyPin) }
+            SmallText { x: 20; y: 43; width: 310; elide: Text.ElideRight; text: app.pinPressed ? qsTr("pressed, the pin is at GND") : qsTr("not pressed") }
+            Rectangle { x: 364; y: 25; width: 26; height: 26; radius: 13; color: app.pinPressed ? app.mint : app.cardOn }
+        }
         PanelButton { x: 28; width: 424; strong: true; visible: !app.portUsed; label: qsTr("Connected"); onClicked: app.attach() }
         PanelButton { x: 28; width: 424; visible: app.portUsed; label: qsTr("Free the slot"); onClicked: app.attach() }
         Note { visible: !app.portUsed; text: qsTr("It comes to the main page, at its side.\nHold its icon there to free the slot.") }

@@ -37,6 +37,12 @@ int device_speaker(int rate);
 int device_drain(int fd);
 /* Remove the sound that the speaker has not played. */
 void device_silence(int fd);
+/* The pins of /etc/gpio.conf, by the numbers of the processor. They are open
+ * drain with a pull-up: 0 connects a pin to GND, and 1 leaves it. Return the
+ * level or 0, or -1 with errno: EBUSY for a pin of a driver, and another one if
+ * the system does not give this pin. */
+int device_pin_read(int pin);
+int device_pin_write(int pin, int level);
 /* TLS needs the date. The board has no clock with a battery: the system sets
  * the time when it has the network. */
 int device_clock_set(void);

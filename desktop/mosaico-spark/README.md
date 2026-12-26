@@ -43,8 +43,9 @@ at the bottom.
 - **A module has a memory** at the I²C address 0x50 (left) or 0x51 (right) with
   its type and name. The program reads it through `/dev/iic0` and `/dev/iic1`.
   It cannot see wires.
-- Today the system uses the camera, I²C and UART. The digital and analog
-  contacts and the touch channels have no driver yet, and the pages say so.
+- Today the system uses the camera, I²C, UART and the digital pins at the right.
+  The analog contacts and the touch channels have no driver yet, and the pages
+  say so.
 
 ## The orange button
 
@@ -97,6 +98,13 @@ them also run in Qt 6. The values are properties of `Spark.qml`: `settings.c`, `
 them with `eqml_ui_set_int()` and `eqml_ui_set()`, and do what the signals of
 the pages ask for. `slots.c` colors the contacts in `WirePlan.qml` and leads the
 wires.
+
+**The digital pins.** The page *Цифровые контакты* of the right slot turns an LED at
+the pin 38 on and shows a button at the pin 5. `device.c` uses `/dev/gpio0`, see
+[its README](https://github.com/oxtech-ember/EmberBSD/blob/main/sys/arch/riscv/espressif/README.gpio.md).
+Copy [`gpio.conf`](gpio.conf) to `/etc` and set `gpio=YES` in `/etc/rc.conf`: the
+system configures pins only during its startup. With the camera in
+the kernel its driver has the pins of the left slot.
 
 The host test runs `wifi.c` with a model of `wpa_supplicant`:
 
