@@ -14,7 +14,8 @@
 #include "status.h"
 #include "translate.h"
 
-#define POWER_MS 10000
+#define POWER_MS 1000			/* the sign of the charger comes soon */
+#define REST_POWER_MS 5000
 #define TRAFFIC_MS 500
 #define LOW_PERCENT 20
 #define ON_BATTERY (-20)		/* milliamperes, a full battery has 0 */
@@ -108,6 +109,7 @@ void
 status_rest(int resting)
 {
 	s.resting = resting;
+	s.power_at = 0;
 	/* The language can be another one now. */
 	s.drawn = 0;
 }
@@ -183,7 +185,7 @@ status_work(struct eqml_ui *ui, uint64_t now)
 		changed = s.drawn = 1;
 	}
 	if (now >= s.power_at) {
-		s.power_at = now + POWER_MS;
+		s.power_at = now + (s.resting ? REST_POWER_MS : POWER_MS);
 		if (show_power(ui) == -1)
 			return -1;
 		changed = 1;
