@@ -63,6 +63,7 @@ static struct {
 	struct look look;
 	enum light light;
 	int covered;		/* the screen is on the table */
+	int off;		/* the button made it dark */
 	int waking, real, button;
 	enum mood mood;
 } spark = { .button = -1 };
@@ -339,15 +340,36 @@ wake(void)
 		(void)eqml_ui_set_int(spark.ui, P(resting), 0);
 	}
 	spark.light = AWAKE;
+	spark.off = 0;
 	(void)device_brightness(settings.brightness);
 	if (spark.page == HOME || spark.page == ASK)
 		spark.ring_at = spark.blink_at = spark.now;
+}
+
+/* The camera or a conversation needs the screen. */
+static int
+busy(void)
+{
+	return spark.page == LOOK ||
+	    (spark.page == ASK && (spark.mood == MOOD_LISTENS ||
+	    spark.mood == MOOD_SPEAKS || spark.mood == MOOD_WAITS ||
+	    spark.mood == MOOD_THINKS));
 }
 
 /* The orange button does the next step of its job on each page. */
 static void
 press(void)
 {
+	if (settings.button == JOB_SCREEN && !busy()) {
+		/* The clock is also a screen that is on. */
+		if (spark.light == DARK) {
+			wake();
+		} else {
+			rest(DARK);
+			spark.off = spark.light == DARK;
+		}
+		return;
+	}
 	wake();
 	switch (spark.page) {
 	case ASK:
@@ -360,7 +382,7 @@ press(void)
 		settings_close(spark.ui);
 		/* FALLTHROUGH */
 	case HOME:
-		if (settings.button)
+		if (settings.button == JOB_PICTURE)
 			look();
 		else
 			ask(0);
@@ -465,16 +487,6 @@ show_wifi(void)
 	spark.wifi_at = spark.now + 10000;
 }
 
-/* The camera or a conversation needs the screen. */
-static int
-busy(void)
-{
-	return spark.page == LOOK ||
-	    (spark.page == ASK && (spark.mood == MOOD_LISTENS ||
-	    spark.mood == MOOD_SPEAKS || spark.mood == MOOD_WAITS ||
-	    spark.mood == MOOD_THINKS));
-}
-
 /* When the screen rests next, or when it looks again if the clock can stay. */
 static uint64_t
 rest_at(void)
@@ -515,6 +527,9 @@ react(enum motion motion)
 	if (spark.covered && motion != MOTION_FACE_UP)
 		return;
 	spark.covered = 0;
+	/* The press itself moves the board. */
+	if (spark.off)
+		return;
 	wake();
 	if (spark.page != HOME)
 		return;

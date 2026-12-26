@@ -52,7 +52,7 @@ static const struct {
 	{ "ask-outside", &settings.ask_outside, 1 },
 	{ "aloud", &settings.aloud, 1 }, { "volume", &settings.volume, 100 },
 	{ "humor", &settings.humor, 100 },
-	{ "button", &settings.button, 1 },
+	{ "button", &settings.button, JOB_SCREEN },
 	{ "left", &settings.slots[SIDE_LEFT], PORT_LAST },
 	{ "right", &settings.slots[SIDE_RIGHT], PORT_LAST },
 	{ "brightness", &settings.brightness, 100 },

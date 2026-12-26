@@ -287,6 +287,10 @@ and join it after a restart?</source>
         <translation>Отвечает текстом · юмор %1 %</translation>
     </message>
     <message>
+        <source>Turns the screen off</source>
+        <translation>Гасит экран</translation>
+    </message>
+    <message>
         <source>Rests after a minute</source>
         <translation>Отдых через минуту</translation>
     </message>
@@ -399,6 +403,22 @@ and join it after a restart?</source>
 without your permission.</source>
         <translation>Без разрешения кадры и звук не уходят
 с устройства.</translation>
+    </message>
+    <message>
+        <source>Question</source>
+        <translation>Вопрос</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Экран</translation>
+    </message>
+    <message>
+        <source>Turns the screen off and on. Off, only the
+button or a touch wakes it, not a motion.
+A conversation and the camera go on.</source>
+        <translation>Гасит и зажигает экран. Погашенный будит
+только кнопка или касание, не движение.
+Разговор и камеру не прерывает.</translation>
     </message>
     <message>
         <source>Server</source>
@@ -564,10 +584,6 @@ At 20 % the screen goes dark.</source>
     <message>
         <source>Hold the button</source>
         <translation>Удерживай кнопку</translation>
-    </message>
-    <message>
-        <source>Voice question</source>
-        <translation>Вопрос голосом</translation>
     </message>
     <message>
         <source>Photo</source>

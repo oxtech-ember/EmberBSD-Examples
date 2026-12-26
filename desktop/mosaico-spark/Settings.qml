@@ -28,7 +28,7 @@ Item {
         }
         MenuRow {
             icon: "art/icon-button-orange.png"; title: qsTr("Orange button", "title")
-            value: app.buttonJob == 1 ? qsTr("Takes a photo") : qsTr("Listens to a question")
+            value: app.buttonJob == 2 ? qsTr("Turns the screen off") : app.buttonJob == 1 ? qsTr("Takes a photo") : qsTr("Listens to a question")
             onClicked: app.openPage(app.pageButton)
         }
         MenuRow {
@@ -171,9 +171,10 @@ Item {
             CaseView { x: 155; y: 9; strong: true }
             SmallText { y: 91; anchors.horizontalCenter: parent.horizontalCenter; color: app.cream; text: qsTranslate("Slots", "Press") }
         }
-        ChoiceRow { title: qsTr("One press"); names: [qsTr("Voice question"), qsTr("Photo")]; count: 2; chosen: app.buttonJob; onChoose: (which) => app.choose(0, which) }
+        ChoiceRow { title: qsTr("One press"); names: [qsTr("Question"), qsTr("Photo"), qsTr("Screen")]; count: 3; chosen: app.buttonJob; onChoose: (which) => app.choose(0, which) }
         Note {
-            text: app.buttonJob == 1 ? qsTr("The first press opens the camera, the second\ntakes a photo, the third gives it to Spark.") :
+            text: app.buttonJob == 2 ? qsTr("Turns the screen off and on. Off, only the\nbutton or a touch wakes it, not a motion.\nA conversation and the camera go on.") :
+                app.buttonJob == 1 ? qsTr("The first press opens the camera, the second\ntakes a photo, the third gives it to Spark.") :
                 qsTr("Press and speak. Press again to send.\nDuring an answer: a new question.")
         }
     }

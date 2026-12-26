@@ -55,10 +55,14 @@ It is on the top edge (GPIO7, `gpio-keys`, `/dev/wskbd0`). The page *Оранж�
 
 - **a question:** press and speak, press again to send;
 - **a picture:** the first press opens the camera, the second takes the picture,
-  and the third gives it to Spark.
+  and the third gives it to Spark;
+- **the screen:** a press turns the panel off, also the clock, and the next one turns
+  it on. Then only the button or a touch wakes the panel, because a press also moves
+  the board. During a conversation or with the camera the button does the next step
+  there.
 
 During an answer a press starts the next question. The button also wakes a dark
-panel.
+panel. The host test is `test-button.py`.
 
 ## Motion
 
@@ -91,7 +95,7 @@ Touch the gear on the main page.
 | Wi-Fi | scan, password, connection, address |
 | Глаза и уши (eyes and ears) | the switches of the camera, the microphone and the motion; the permission before a recording leaves the device |
 | Голос и характер (voice and character) | spoken answers, volume, humor |
-| Оранжевая кнопка (orange button) | a question or a picture |
+| Оранжевая кнопка (orange button) | a question, a picture or the screen |
 | Чем думает (mind) | model, key, network, clock |
 | Язык (language) | Russian or English, see [Languages](#languages) |
 | Экран (screen) | brightness, time until the panel rests, and what it shows then |

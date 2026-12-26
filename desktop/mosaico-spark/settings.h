@@ -12,6 +12,9 @@
 /* The settings file has these numbers, so add new languages at the end. */
 enum language { LANGUAGE_RU, LANGUAGE_EN, LANGUAGE_COUNT };
 
+/* What the orange button does. New jobs come at the end, too. */
+enum job { JOB_QUESTION, JOB_PICTURE, JOB_SCREEN };
+
 /* What the screen shows when nobody uses it. */
 enum rest { REST_USB, REST_CLOCK, REST_DARK };
 
@@ -20,7 +23,7 @@ struct settings {
 	int camera, microphone, ask_outside;
 	int aloud, volume, humor;
 	int language;		/* one of enum language */
-	int button;		/* the orange one: 0 a question, 1 a picture */
+	int button;		/* the orange one: one of enum job */
 	int slots[2];		/* what the user connected, from slots.h */
 	int brightness, sleep;	/* percent, and an index of the times */
 	int rest;		/* one of enum rest */

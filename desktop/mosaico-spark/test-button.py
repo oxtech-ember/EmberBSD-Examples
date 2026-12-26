@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+"""Press the orange button of spark.c with a model of the panel."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+DRIVER = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "motion.h"
+enum job { JOB_QUESTION, JOB_PICTURE, JOB_SCREEN };
+enum mood { MOOD_CALM, MOOD_LISTENS, MOOD_WAITS, MOOD_THINKS, MOOD_SPEAKS };
+enum { CAMERA_HELD = 1, P_resting };
+#define P(name) P_##name
+static struct { int button, brightness; } settings = { JOB_SCREEN, 80 };
+static struct {
+    void *ui; enum page page; enum mood mood; enum light light; int covered, off;
+    uint64_t now, touched_at, ring_at, blink_at, spin_until;
+} spark;
+static int panel = 80, fixed, clock_shows, asked, looked, steps;
+static int device_brightness(int percent) { if (fixed) return -1; panel = percent; return 0; }
+static void status_rest(int on) { clock_shows = on; }
+static int eqml_ui_set_int(void *ui, size_t p, int v) { (void)ui; assert(p == P_resting); clock_shows = v; return 0; }
+static void ask(int photo) { (void)photo; asked++; }
+static void look(void) { looked++; }
+static void talk_press(uint64_t now) { (void)now; steps++; }
+static void handle(enum event e) { (void)e; steps++; }
+static int camera_state(void) { return 0; }
+static void settings_close(void *ui) { (void)ui; }
+static void set_eyes(enum eyes e, uint32_t ms) { (void)e; (void)ms; }
+static void say(enum speech s) { (void)s; }
+'''
+MAIN = r'''
+int main(void) {
+    /* Off and on again. The motion of the press does not wake the panel. */
+    press();
+    assert(panel == 0 && spark.light == DARK && asked + looked == 0);
+    react(MOTION_PICKED); react(MOTION_SHAKEN); react(MOTION_FACE_DOWN); react(MOTION_FACE_UP);
+    assert(panel == 0 && !spark.covered);
+    press();
+    assert(panel == 80 && spark.light == AWAKE && !spark.off);
+    /* The clock goes off, too, and after a touch the motion works again. */
+    rest(RESTING);
+    assert(panel == REST_BRIGHTNESS && clock_shows);
+    press();
+    assert(panel == 0 && !clock_shows);
+    wake();
+    rest(DARK);
+    react(MOTION_PICKED);
+    assert(panel == 80 && spark.light == AWAKE);
+    /* A conversation and the camera go on. */
+    spark.page = ASK; spark.mood = MOOD_LISTENS;
+    press();
+    assert(steps == 1 && panel == 80);
+    spark.mood = MOOD_CALM;
+    press();
+    assert(steps == 1 && panel == 0);
+    press();
+    spark.page = LOOK;
+    press();
+    assert(steps == 2 && panel == 80);
+    /* Without a control of the light nothing happens. */
+    spark.page = HOME; fixed = 1;
+    press();
+    assert(spark.light == AWAKE && !spark.off);
+    fixed = 0;
+    /* The other jobs also wake the panel. */
+    settings.button = JOB_QUESTION; rest(DARK); press();
+    assert(asked == 1 && panel == 80);
+    settings.button = JOB_PICTURE; press();
+    assert(looked == 1 && asked == 1);
+    puts("button: PASS");
+    return 0;
+}
+'''
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
+    args = parser.parse_args()
+    source = (HERE / 'spark.c').read_text()
+    enums = ''.join(re.findall(r'^#define REST_BRIGHTNESS.*\n|^enum \w+ \{.*\};\n', source, re.M))
+    functions = ''.join(re.search(r'static \w+\n' + name + r'\(.*?\n}\n', source, re.S)[0]
+                        for name in ('rest', 'wake', 'busy', 'press', 'react'))
+    driver = DRIVER.replace('enum job {', enums + 'enum job {', 1)
+    with tempfile.TemporaryDirectory() as work:
+        file, program = Path(work) / 'button.c', Path(work) / 'button'
+        file.write_text(driver + functions + MAIN)
+        subprocess.run([args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
+                        '-I', str(HERE), str(file), '-o', str(program)], check=True)
+        subprocess.run([str(program)], check=True)
+
+
+if __name__ == '__main__':
+    main()
