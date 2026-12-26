@@ -284,6 +284,27 @@ device_silence(int fd)
 	(void)ioctl(fd, AUDIO_FLUSH);
 }
 
+int
+device_motion(int sample[3])
+{
+	static const char *const names[3] = { "accel X (um/s^2)",
+	    "accel Y (um/s^2)", "accel Z (um/s^2)" };
+	static int numbers[3] = { -1, -1, -1 };
+	const int fd = open("/dev/sysmon", O_RDONLY | O_CLOEXEC);
+	int value, i;
+
+	for (i = 0; fd != -1 && i < 3; i++) {
+		if (numbers[i] == -1)
+			numbers[i] = find_sensor(fd, names[i]);
+		if (read_sensor(fd, numbers[i], &value) == -1)
+			break;
+		sample[i] = value / 1000;
+	}
+	if (fd != -1)
+		(void)close(fd);
+	return fd != -1 && i == 3 ? 0 : -1;
+}
+
 static int
 pin_request(unsigned long request, void *data)
 {

@@ -40,6 +40,7 @@ _Static_assert(WIFI_JOINING == 1 && WIFI_JOINED == 2 && WIFI_REFUSED == 3 &&
 
 struct settings settings = { .camera = 1, .microphone = 1, .ask_outside = 1,
     .aloud = 1, .volume = 67, .humor = 40, .brightness = 100, .sleep = 2,
+    .motion = 1,
     .slots = { PORT_CAMERA, PORT_NONE } };
 static const struct {
 	const char *name;
@@ -55,7 +56,8 @@ static const struct {
 	{ "left", &settings.slots[SIDE_LEFT], PORT_LAST },
 	{ "right", &settings.slots[SIDE_RIGHT], PORT_LAST },
 	{ "brightness", &settings.brightness, 100 },
-	{ "sleep", &settings.sleep, 3 },
+	{ "sleep", &settings.sleep, 3 }, { "rest", &settings.rest, REST_DARK },
+	{ "motion", &settings.motion, 1 },
 	{ "language", &settings.language, LANGUAGE_COUNT - 1 }
 };
 static const char *const languages[LANGUAGE_COUNT] = {
@@ -320,7 +322,8 @@ show(struct eqml_ui *ui)
 		{ P(language), settings.language },
 		{ P(canDim), !s.no_brightness },
 		{ P(brightness), settings.brightness },
-		{ P(sleep), settings.sleep }, { P(ready), s.ready },
+		{ P(sleep), settings.sleep }, { P(rest), settings.rest },
+		{ P(motion), settings.motion }, { P(ready), s.ready },
 		{ P(clockSet), device_clock_set() }, { P(side), s.side },
 		{ P(module), s.module },
 		{ P(portUsed), s.port != PORT_NONE &&
@@ -554,7 +557,7 @@ static void
 toggle(struct eqml_ui *ui)
 {
 	int *const targets[] = { &settings.camera, &settings.microphone,
-	    &settings.ask_outside, &settings.aloud };
+	    &settings.ask_outside, &settings.aloud, &settings.motion };
 	int *target = targets[eqml_ui_argument(ui, 0)];
 
 	*target = !*target;
@@ -587,7 +590,7 @@ static void
 choose(struct eqml_ui *ui)
 {
 	int *const targets[] = { &settings.button, &settings.language,
-	    &settings.sleep };
+	    &settings.sleep, &settings.rest };
 	int *target = targets[eqml_ui_argument(ui, 0)];
 
 	*target = eqml_ui_argument(ui, 1);

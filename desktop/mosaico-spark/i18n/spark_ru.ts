@@ -2,6 +2,85 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru" sourcelanguage="en">
 <context>
+    <name>Date</name>
+    <message>
+        <source>Sunday</source>
+        <translation>воскресенье</translation>
+    </message>
+    <message>
+        <source>Monday</source>
+        <translation>понедельник</translation>
+    </message>
+    <message>
+        <source>Tuesday</source>
+        <translation>вторник</translation>
+    </message>
+    <message>
+        <source>Wednesday</source>
+        <translation>среда</translation>
+    </message>
+    <message>
+        <source>Thursday</source>
+        <translation>четверг</translation>
+    </message>
+    <message>
+        <source>Friday</source>
+        <translation>пятница</translation>
+    </message>
+    <message>
+        <source>Saturday</source>
+        <translation>суббота</translation>
+    </message>
+    <message>
+        <source>January</source>
+        <translation>января</translation>
+    </message>
+    <message>
+        <source>February</source>
+        <translation>февраля</translation>
+    </message>
+    <message>
+        <source>March</source>
+        <translation>марта</translation>
+    </message>
+    <message>
+        <source>April</source>
+        <translation>апреля</translation>
+    </message>
+    <message>
+        <source>May</source>
+        <translation>мая</translation>
+    </message>
+    <message>
+        <source>June</source>
+        <translation>июня</translation>
+    </message>
+    <message>
+        <source>July</source>
+        <translation>июля</translation>
+    </message>
+    <message>
+        <source>August</source>
+        <translation>августа</translation>
+    </message>
+    <message>
+        <source>September</source>
+        <translation>сентября</translation>
+    </message>
+    <message>
+        <source>October</source>
+        <translation>октября</translation>
+    </message>
+    <message>
+        <source>November</source>
+        <translation>ноября</translation>
+    </message>
+    <message>
+        <source>December</source>
+        <translation>декабря</translation>
+    </message>
+</context>
+<context>
     <name>Device</name>
     <message>
         <source>%ld min</source>
@@ -14,18 +93,6 @@
 </context>
 <context>
     <name>Settings</name>
-    <message>
-        <source>Dark after a minute</source>
-        <translation>Гаснет через минуту</translation>
-    </message>
-    <message>
-        <source>Dark after 5 minutes</source>
-        <translation>Гаснет через 5 минут</translation>
-    </message>
-    <message>
-        <source>Dark after 15 minutes</source>
-        <translation>Гаснет через 15 минут</translation>
-    </message>
     <message>
         <source>Always on</source>
         <translation>Не гаснет</translation>
@@ -220,6 +287,18 @@ and join it after a restart?</source>
         <translation>Отвечает текстом · юмор %1 %</translation>
     </message>
     <message>
+        <source>Rests after a minute</source>
+        <translation>Отдых через минуту</translation>
+    </message>
+    <message>
+        <source>Rests after 5 minutes</source>
+        <translation>Отдых через 5 минут</translation>
+    </message>
+    <message>
+        <source>Rests after 15 minutes</source>
+        <translation>Отдых через 15 минут</translation>
+    </message>
+    <message>
         <source>Battery %1 %, charging</source>
         <translation>Батарея %1 %, заряжается</translation>
     </message>
@@ -308,6 +387,14 @@ and join it after a restart?</source>
         <translation>Отправляю сам</translation>
     </message>
     <message>
+        <source>Motion</source>
+        <translation>Движение</translation>
+    </message>
+    <message>
+        <source>I notice when you move me</source>
+        <translation>Замечаю, когда меня берут</translation>
+    </message>
+    <message>
         <source>No picture or sound leaves the device
 without your permission.</source>
         <translation>Без разрешения кадры и звук не уходят
@@ -391,6 +478,10 @@ the file /etc/spark/key.</source>
         <translation>Вопросы слушаю и отвечаю на нём же.</translation>
     </message>
     <message>
+        <source>Rest without a touch</source>
+        <translation>Отдых без касаний</translation>
+    </message>
+    <message>
         <source>1 min</source>
         <translation>1 мин</translation>
     </message>
@@ -407,16 +498,36 @@ the file /etc/spark/key.</source>
         <translation>Нет</translation>
     </message>
     <message>
+        <source>While it rests</source>
+        <translation>Во время отдыха</translation>
+    </message>
+    <message>
+        <source>USB: clock</source>
+        <translation>Часы от USB</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Темно</translation>
+    </message>
+    <message>
+        <source>The clock is on with USB power.
+With the battery the screen goes dark.</source>
+        <translation>Часы горят, пока плата питается от USB.
+От батареи экран гаснет.</translation>
+    </message>
+    <message>
+        <source>The clock uses the battery, too.
+At 20 % the screen goes dark.</source>
+        <translation>Часы горят и от батареи и расходуют её.
+При 20 % экран гаснет.</translation>
+    </message>
+    <message>
         <source>This kernel cannot set the brightness.</source>
         <translation>Это ядро не управляет яркостью.</translation>
     </message>
     <message>
         <source>Brightness</source>
         <translation>Яркость</translation>
-    </message>
-    <message>
-        <source>Dark without a touch</source>
-        <translation>Гасить без касаний</translation>
     </message>
     <message>
         <source>The first touch only wakes the screen.</source>
@@ -899,6 +1010,18 @@ Hold its icon there to free the slot.</source>
 Power off, then unplug.</source>
         <translation>Разъём свободен.
 Вынимай без питания.</translation>
+    </message>
+    <message>
+        <source>Are we going somewhere?</source>
+        <translation>Мы куда-то идём?</translation>
+    </message>
+    <message>
+        <source>Oh, my head is spinning</source>
+        <translation>Ой, голова кружится</translation>
+    </message>
+    <message>
+        <source>Peekaboo!</source>
+        <translation>Ку-ку!</translation>
     </message>
     <message>
         <source>You turned this off.

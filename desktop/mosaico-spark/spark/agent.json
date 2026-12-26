@@ -18,7 +18,7 @@
        "argv": ["/usr/sbin/envstat", "-d", "bq27220g0"]},
       {"name": "motion", "title": "Движение и компас",
        "description": "Acceleration, rotation, magnetic field and the temperature of the board.",
-       "argv": ["/usr/sbin/envstat"], "drop": ["bq27220", "battery", "gauge"]},
+       "argv": ["/usr/sbin/envstat"], "drop": ["bq27220", "battery", "gauge", "espadc", "GPIO"]},
       {"name": "wifi", "title": "Wi-Fi",
        "description": "State, channel frequency and protection of the Wi-Fi connection.",
        "argv": ["/usr/sbin/wpa_cli", "-i", "espwifi0", "status"],

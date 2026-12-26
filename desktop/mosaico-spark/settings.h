@@ -12,6 +12,9 @@
 /* The settings file has these numbers, so add new languages at the end. */
 enum language { LANGUAGE_RU, LANGUAGE_EN, LANGUAGE_COUNT };
 
+/* What the screen shows when nobody uses it. */
+enum rest { REST_USB, REST_CLOCK, REST_DARK };
+
 /* The choices of the user. They stay in SETTINGS_FILE. */
 struct settings {
 	int camera, microphone, ask_outside;
@@ -20,6 +23,8 @@ struct settings {
 	int button;		/* the orange one: 0 a question, 1 a picture */
 	int slots[2];		/* what the user connected, from slots.h */
 	int brightness, sleep;	/* percent, and an index of the times */
+	int rest;		/* one of enum rest */
+	int motion;
 };
 extern struct settings settings;
 
@@ -34,7 +39,7 @@ void settings_attach(enum side, int port);
 /* Copy a text and put a "?" for its wrong bytes, because the Runtime refuses
  * such a text. */
 const char *readable(char *copy, size_t size, const char *utf8);
-/* Milliseconds without a touch before the screen goes dark, or 0. */
+/* Milliseconds without a touch before the screen rests, or 0. */
 uint64_t settings_sleep_ms(void);
 /* SETTINGS_LEFT and SETTINGS_RIGHT open the page of the interface in this slot,
  * or the list for a free one. */

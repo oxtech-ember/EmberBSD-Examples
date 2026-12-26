@@ -60,6 +60,28 @@ It is on the top edge (GPIO7, `gpio-keys`, `/dev/wskbd0`). The page *Оранж�
 During an answer a press starts the next question. The button also wakes a dark
 panel.
 
+## Motion
+
+`device_motion()` reads the acceleration sensor `bmi270g0` from `/dev/sysmon`, ten
+times each second on the main page and three times on others. `motion.c` finds the
+gestures, and `spark.c` answers:
+
+| Motion | Answer |
+| --- | --- |
+| lean | the eyes slide to the lower side and come back |
+| pick up after 4 s at rest | the panel wakes, and Spark asks where you go |
+| shake | crossed eyes, and the ring turns faster |
+| put on its face | the panel is dark until you turn the board again |
+
+The camera and a conversation do not stop. The host test is `test-motion.py`.
+
+## Rest
+
+After a time without a touch the panel shows `Rest.qml`: the clock and the sleeping
+ring on black, with 20 % of the light. The picture moves each minute, so that it does
+not burn in. On the battery the panel is dark in place of this. If the settings permit
+the clock on the battery, it is dark at 20 % and below. `status_may_rest()` decides with the current of the gauge.
+
 ## Settings
 
 Touch the gear on the main page.
@@ -67,16 +89,16 @@ Touch the gear on the main page.
 | Page | Content |
 | --- | --- |
 | Wi-Fi | scan, password, connection, address |
-| Глаза и уши (eyes and ears) | the switches of the camera and the microphone; the permission before a recording leaves the device |
+| Глаза и уши (eyes and ears) | the switches of the camera, the microphone and the motion; the permission before a recording leaves the device |
 | Голос и характер (voice and character) | spoken answers, volume, humor |
 | Оранжевая кнопка (orange button) | a question or a picture |
 | Чем думает (mind) | model, key, network, clock |
 | Язык (language) | Russian or English, see [Languages](#languages) |
-| Экран (screen) | brightness, time until the panel is dark |
+| Экран (screen) | brightness, time until the panel rests, and what it shows then |
 | Устройство (device) | version, time since start, battery, restart |
 
-The choices are in `/var/db/spark-ui.conf`. The first touch on a dark panel only
-turns it on. Brightness needs a kernel with `WSDISPLAYIO_PARAM_BRIGHTNESS` for
+The choices are in `/var/db/spark-ui.conf`. The first touch on a resting panel only
+wakes it. Brightness needs a kernel with `WSDISPLAYIO_PARAM_BRIGHTNESS` for
 the panel; without it the page says so and the panel stays on.
 
 **Wi-Fi.** `wifi.c` uses the control socket of `wpa_supplicant` on `espwifi0`.

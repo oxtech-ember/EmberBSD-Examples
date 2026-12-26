@@ -55,6 +55,7 @@ Rectangle {
     property bool camera: true
     property bool microphone: true
     property bool askOutside: true
+    property bool motion: true
     property bool aloud: true
     property int volume: 0
     property int humor: 0
@@ -63,6 +64,7 @@ Rectangle {
     property bool canDim: true
     property int brightness: 100
     property int sleep: 0
+    property int rest: 0
     property bool ready: false
     property bool clockSet: false
     property string model
@@ -102,6 +104,11 @@ Rectangle {
     property bool rightLive: false
     // Above the ring. The rates are in KB per second.
     property string time
+    // The page of the clock.
+    property bool resting: false
+    property string date
+    property int restX: 0
+    property int restY: 0
     property int upload: 0
     property int download: 0
     // The conversation.
@@ -181,6 +188,7 @@ Rectangle {
                 Image { id: eyesHalf; visible: false; x: 0; y: 0; source: "art/eyes-half.png" }
                 Image { id: eyesShut; visible: false; x: 0; y: 0; source: "art/eyes-shut.png" }
                 Image { id: eyesHappy; visible: false; x: 0; y: 0; source: "art/eyes-happy.png" }
+                Image { id: eyesDizzy; visible: false; x: 0; y: 0; source: "art/eyes-dizzy.png" }
             }
             Item { id: waveStill; x: 45; y: 58; width: 106; height: 80; visible: false
                 Rectangle { x: 0; y: 42; width: 9; height: 4; color: "#9aa8a6" }
@@ -281,6 +289,21 @@ Rectangle {
                 font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
             }
             Text {
+                id: sayMoved; y: 285; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"; visible: false
+                text: qsTr("Are we going somewhere?")
+                font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
+            }
+            Text {
+                id: sayDizzy; y: 285; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"; visible: false
+                text: qsTr("Oh, my head is spinning")
+                font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
+            }
+            Text {
+                id: sayPeek; y: 285; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"; visible: false
+                text: qsTr("Peekaboo!")
+                font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
+            }
+            Text {
                 id: sayDeaf; y: 265; anchors.horizontalCenter: parent.horizontalCenter; color: "#f8f3e8"; visible: false
                 text: qsTr("You turned this off.\nThe settings turn it on."); horizontalAlignment: Text.AlignHCenter; lineHeight: 0.86
                 font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
@@ -341,6 +364,7 @@ Rectangle {
     Slots { id: slotPages; visible: app.page >= app.pageSlot }
 
     Talk { id: talkPage; y: 280; visible: false }
+    Rest { id: restPage; visible: app.resting }
 
     // Nobody sees this. The program takes images from here.
     Item { id: kit; visible: false
@@ -349,6 +373,9 @@ Rectangle {
         Image { id: signalWeak; source: "art/icon-wifi-muted.png" }
         // In the order of enum icon in slots.c, for the list and for the tabs.
         Repeater { id: listIcons; model: ["art/icon-camera-orange.png", "art/icon-chip-orange.png", "art/icon-plug-orange.png", "art/icon-button-orange.png", "art/icon-mind-orange.png", "art/icon-speaker-orange.png", "art/icon-battery-orange.png"]
+            Image { source: modelData }
+        }
+        Repeater { id: digits; model: ["art/digit-0.png", "art/digit-1.png", "art/digit-2.png", "art/digit-3.png", "art/digit-4.png", "art/digit-5.png", "art/digit-6.png", "art/digit-7.png", "art/digit-8.png", "art/digit-9.png"]
             Image { source: modelData }
         }
         Repeater { id: tabIcons; model: ["art/icon-camera-cream.png", "art/icon-chip-cream.png", "art/icon-plug-cream.png", "art/icon-button-cream.png", "art/icon-mind-cream.png", "art/icon-speaker-cream.png", "art/icon-battery-cream.png"]

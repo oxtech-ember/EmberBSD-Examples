@@ -47,6 +47,8 @@ int device_pin_write(int pin, int level);
  * converter does not see more than 2 V. */
 #define DEVICE_VOLTAGE_MAX 2000
 int device_voltage(int pin);
+/* The acceleration in mm/s², see motion.h. Return -1 without a sensor. */
+int device_motion(int sample[3]);
 /* TLS needs the date. The board has no clock with a battery: the system sets
  * the time when it has the network. */
 int device_clock_set(void);

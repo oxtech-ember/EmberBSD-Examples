@@ -43,8 +43,8 @@ Item {
         }
         MenuRow {
             icon: "art/icon-sun-orange.png"; title: qsTr("Screen", "title")
-            value: app.sleep == 0 ? qsTr("Dark after a minute") : app.sleep == 1 ? qsTr("Dark after 5 minutes") :
-                app.sleep == 2 ? qsTr("Dark after 15 minutes") : qsTr("Always on")
+            value: app.sleep == 0 ? qsTr("Rests after a minute") : app.sleep == 1 ? qsTr("Rests after 5 minutes") :
+                app.sleep == 2 ? qsTr("Rests after 15 minutes") : qsTr("Always on")
             onClicked: app.openPage(app.pageScreen)
         }
         MenuRow {
@@ -161,6 +161,7 @@ Item {
         ToggleRow { title: qsTr("Camera"); on: app.camera; value: app.camera ? qsTr("It works only when you look") : qsTr("Closed until you turn it on"); onToggled: app.toggle(0) }
         ToggleRow { title: qsTr("Microphone"); on: app.microphone; value: app.microphone ? qsTr("It listens only after a button") : qsTr("Off"); onToggled: app.toggle(1) }
         ToggleRow { title: qsTr("Ask before sending"); on: app.askOutside; value: app.askOutside ? qsTr("I send only after a button") : qsTr("I send by myself"); onToggled: app.toggle(2) }
+        ToggleRow { title: qsTr("Motion"); on: app.motion; value: app.motion ? qsTr("I notice when you move me") : qsTr("Off"); onToggled: app.toggle(4) }
         Note { text: qsTr("No picture or sound leaves the device\nwithout your permission.") }
     }
 
@@ -203,8 +204,16 @@ Item {
         id: light; number: app.pageScreen; title: qsTr("Screen", "title")
         SliderRow { visible: app.canDim; title: qsTr("Brightness"); value: app.brightness; least: 10; onMoved: (to) => app.slide(2, to); onDone: app.slid(2) }
         ChoiceRow {
-            visible: app.canDim; title: qsTr("Dark without a touch"); count: 4; chosen: app.sleep
+            visible: app.canDim; title: qsTr("Rest without a touch"); count: 4; chosen: app.sleep
             names: [qsTr("1 min"), qsTr("5 min"), qsTr("15 min"), qsTr("Never")]; onChoose: (which) => app.choose(2, which)
+        }
+        ChoiceRow {
+            visible: app.canDim && app.sleep != 3; title: qsTr("While it rests"); count: 3; chosen: app.rest
+            names: [qsTr("USB: clock"), qsTr("Clock"), qsTr("Dark")]; onChoose: (which) => app.choose(3, which)
+        }
+        Note {
+            visible: app.canDim && app.sleep != 3 && app.rest != 2
+            text: app.rest == 0 ? qsTr("The clock is on with USB power.\nWith the battery the screen goes dark.") : qsTr("The clock uses the battery, too.\nAt 20 % the screen goes dark.")
         }
         Note { text: app.canDim ? qsTr("The first touch only wakes the screen.") : qsTr("This kernel cannot set the brightness.") }
     }

@@ -11,7 +11,7 @@ import re
 
 import cairocffi as cairo
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "art"
@@ -222,11 +222,12 @@ SIZE = 196
 
 def ring():
     """A coil of 30 turns. After 12 degrees it is the same picture, so that four
-    images make a rotation without an end."""
+    images make a rotation without an end. The fifth one sleeps on the page of the clock."""
     turns, frames = 30, 4
-    for frame in range(frames):
+    for frame in range(frames + 1):
         big = 2
-        canvas = Canvas(SIZE * big, SIZE * big)
+        resting = frame == frames
+        canvas = Canvas(SIZE * big, SIZE * big, "#000000" if resting else BG)
         c = canvas.c
         c.scale(big, big)
         c.set_line_width(1.15)
@@ -239,7 +240,14 @@ def ring():
             c.new_sub_path()
             c.arc(SIZE / 2 + 17.5 * math.cos(a), SIZE / 2 + 17.5 * math.sin(a), 78, 0, 2 * math.pi)
             c.stroke()
-        save(f"ring{frame}", canvas.image().resize((SIZE, SIZE), Image.LANCZOS))
+        if resting:
+            canvas.set(CREAM)
+            for eye in (74, 122):
+                rounded(c, eye - 9, 95.5, 18, 5, 2.5)
+                c.fill()
+            save("ring-rest", canvas.image().resize((148, 148), Image.LANCZOS))
+        else:
+            save(f"ring{frame}", canvas.image().resize((SIZE, SIZE), Image.LANCZOS))
 
 
 def eyes():
@@ -261,6 +269,14 @@ def eyes():
         c.set_line_cap(cairo.LINE_CAP_ROUND)
         c.arc(cx, cy + 7, 9.5, math.radians(200), math.radians(340))
         c.stroke()
+    def dizzy(c, cx, cy):
+        c.set_line_width(6)
+        c.set_line_cap(cairo.LINE_CAP_ROUND)
+        for side in 1, -1:
+            c.move_to(cx - 8, cy - 8 * side)
+            c.line_to(cx + 8, cy + 8 * side)
+            c.stroke()
+    pair("eyes-dizzy", dizzy)
     pair("eyes-open", capsule(40))
     pair("eyes-half", capsule(18))
     pair("eyes-shut", capsule(5))
@@ -295,8 +311,19 @@ def small(name, kind, size, color, bg=BG, extra=False):
     save(name, canvas.image())
 
 
+def digits():
+    """The clock is larger than a font of the scene can be."""
+    font = ImageFont.truetype(str(HERE / "fonts" / "SourceSerif4.ttf"), 124)
+    font.set_variation_by_axes([400, 48])
+    for digit in "0123456789":
+        image = Image.new("RGB", (64, 96), "#000000")
+        ImageDraw.Draw(image).text((32, 90), digit, font=font, fill="#c9c4ba", anchor="ms")
+        save(f"digit-{digit}", image)
+
+
 ring()
 eyes()
+digits()
 small("wifi", "wifi", 26, CREAM)
 small("wifi-off", "wifi", 26, MUTED, extra=True)
 small("gear", "gear", 28, CREAM)
