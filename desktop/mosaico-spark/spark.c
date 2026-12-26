@@ -325,6 +325,7 @@ rest(enum light light)
 	    REST_BRIGHTNESS) == -1)
 		return;
 	spark.light = light;
+	device_radio_sleep(1);
 	status_rest(light == RESTING);
 	(void)eqml_ui_set_int(spark.ui, P(resting), light == RESTING);
 }
@@ -341,6 +342,7 @@ wake(void)
 	}
 	spark.light = AWAKE;
 	spark.off = 0;
+	device_radio_sleep(0);
 	(void)device_brightness(settings.brightness);
 	if (spark.page == HOME || spark.page == ASK)
 		spark.ring_at = spark.blink_at = spark.now;
@@ -614,6 +616,8 @@ program_start(struct eqml_ui *ui)
 	/* Spark can end before it reads all of its input. */
 	(void)signal(SIGPIPE, SIG_IGN);
 	settings_load();
+	/* The last program can have ended while the screen was dark. */
+	device_radio_sleep(0);
 	slot_reset_pins();
 	/* A small movement of a finger is still a touch here: 2 mm. */
 	eqml_ui_set_drag_distance(ui, 24);
@@ -754,8 +758,10 @@ program_stop(void)
 	wifi_stop();
 	talk_stop();
 	slot_close(spark.ui);
-	/* The panel keeps its brightness for the next program. */
-	if (spark.light != AWAKE)
+	/* The panel and the radio keep their state for the next program. */
+	if (spark.light != AWAKE) {
 		(void)device_brightness(settings.brightness);
+		device_radio_sleep(0);
+	}
 	camera_stop();
 }

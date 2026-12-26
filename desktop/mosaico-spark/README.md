@@ -86,6 +86,10 @@ ring on black, with 20 % of the light. The picture moves each minute, so that it
 not burn in. On the battery the panel is dark in place of this. If the settings permit
 the clock on the battery, it is dark at 20 % and below. `status_may_rest()` decides with the current of the gauge.
 
+At rest the radio also sleeps between the beacons (`ifconfig espwifi0 powersave`), so
+the board answers the network later, for example after 0.1 s. The first touch wakes the
+radio, too. Spark sets this mode itself: a choice made by hand does not stay.
+
 ## Settings
 
 Touch the gear on the main page.

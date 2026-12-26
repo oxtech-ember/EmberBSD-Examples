@@ -26,6 +26,8 @@ static struct {
 } spark;
 static int panel = 80, fixed, clock_shows, asked, looked, steps;
 static int device_brightness(int percent) { if (fixed) return -1; panel = percent; return 0; }
+static int radio_sleeps;
+static void device_radio_sleep(int on) { radio_sleeps = on; }
 static void status_rest(int on) { clock_shows = on; }
 static int eqml_ui_set_int(void *ui, size_t p, int v) { (void)ui; assert(p == P_resting); clock_shows = v; return 0; }
 static void ask(int photo) { (void)photo; asked++; }
@@ -41,11 +43,11 @@ MAIN = r'''
 int main(void) {
     /* Off and on again. The motion of the press does not wake the panel. */
     press();
-    assert(panel == 0 && spark.light == DARK && asked + looked == 0);
+    assert(panel == 0 && radio_sleeps && spark.light == DARK && asked + looked == 0);
     react(MOTION_PICKED); react(MOTION_SHAKEN); react(MOTION_FACE_DOWN); react(MOTION_FACE_UP);
     assert(panel == 0 && !spark.covered);
     press();
-    assert(panel == 80 && spark.light == AWAKE && !spark.off);
+    assert(panel == 80 && !radio_sleeps && spark.light == AWAKE && !spark.off);
     /* The clock goes off, too, and after a touch the motion works again. */
     rest(RESTING);
     assert(panel == REST_BRIGHTNESS && clock_shows);

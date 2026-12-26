@@ -13,6 +13,10 @@
 #include <dev/wscons/wsconsio.h>
 
 #include <net/if.h>
+#include <net/if_ether.h>
+#include <net/if_media.h>
+#include <net80211/ieee80211.h>
+#include <net80211/ieee80211_ioctl.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -27,6 +31,7 @@
 #include "device.h"
 #include "translate.h"
 
+#define RADIO "espwifi0"
 #define BUILT 1798070400	/* 2026-12-24: the time is not before this */
 
 /* Run a program of the system and take the start of its output. */
@@ -165,12 +170,30 @@ device_traffic(struct traffic *traffic)
 	if (fd == -1)
 		return -1;
 	memset(&request, 0, sizeof(request));
-	(void)strlcpy(request.ifdr_name, "espwifi0", sizeof(request.ifdr_name));
+	(void)strlcpy(request.ifdr_name, RADIO, sizeof(request.ifdr_name));
 	error = ioctl(fd, SIOCGIFDATA, &request);
 	(void)close(fd);
 	traffic->sent = request.ifdr_data.ifi_obytes;
 	traffic->received = request.ifdr_data.ifi_ibytes;
 	return error;
+}
+
+void
+device_radio_sleep(int on)
+{
+	struct ieee80211_power power;
+	const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+
+	if (fd == -1)
+		return;
+	memset(&power, 0, sizeof(power));
+	(void)strlcpy(power.i_name, RADIO, sizeof(power.i_name));
+	if (ioctl(fd, SIOCG80211POWER, &power) != -1 &&
+	    power.i_enabled != on) {
+		power.i_enabled = on;
+		(void)ioctl(fd, SIOCS80211POWER, &power);
+	}
+	(void)close(fd);
 }
 
 void

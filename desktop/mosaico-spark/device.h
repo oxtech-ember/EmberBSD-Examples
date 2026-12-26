@@ -21,6 +21,8 @@ struct traffic {
 	uint64_t sent, received;
 };
 int device_traffic(struct traffic *);
+/* A sleeping radio needs less power, but a frame waits for its next beacon. */
+void device_radio_sleep(int on);
 void device_version(char *, size_t);
 void device_uptime(char *, size_t);
 void device_restart(void);
