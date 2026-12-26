@@ -13,6 +13,8 @@ Rectangle {
     Image { id: picture; x: 18; y: 24; source: row.icon }
     BoldText { id: name; x: 64; y: 15; width: 310; elide: Text.ElideRight; text: row.title }
     SmallText { id: note; x: 64; y: 43; width: 310; elide: Text.ElideRight; text: row.value }
-    Image { x: 384; y: 24; source: "art/icon-next-muted.png" }
+    Image { id: arrow; x: area.containsPress ? 392 : 384; y: 24; source: "art/icon-next-muted.png"
+        Behavior on x { NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
+    }
     MouseArea { id: area; anchors.fill: parent; onClicked: row.clicked() }
 }

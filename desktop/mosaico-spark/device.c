@@ -119,25 +119,26 @@ read_sensor(int fd, int number, int *value)
 	return 0;
 }
 
-void
+int
 device_power(struct power *power)
 {
 	static const char *const names[3] = { "battery charge",
 	    "battery current", "battery voltage" };
 	static int numbers[3] = { -1, -1, -1 };
-	int values[3] = { -1, 0, 0 };
+	int values[3] = { -1, 0, 0 }, result[3] = { -1, -1, -1 };
 	const int fd = open("/dev/sysmon", O_RDONLY | O_CLOEXEC);
 
 	for (int i = 0; fd != -1 && i < 3; i++) {
 		if (numbers[i] == -1)
 			numbers[i] = find_sensor(fd, names[i]);
-		(void)read_sensor(fd, numbers[i], &values[i]);
+		result[i] = read_sensor(fd, numbers[i], &values[i]);
 	}
 	if (fd != -1)
 		(void)close(fd);
 	power->percent = values[0];
 	power->milliamps = values[1] / 1000;
 	power->centivolts = (values[2] + 5000) / 10000;
+	return result[0] == -1 || result[1] == -1 ? -1 : 0;
 }
 
 int
@@ -274,11 +275,11 @@ device_microphone(int rate)
 	return fd;
 }
 
-int
-device_speaker(int rate)
+static int
+open_speaker(int rate, int flags)
 {
 	struct audio_info info;
-	const int fd = open("/dev/audio0", O_WRONLY | O_CLOEXEC);
+	const int fd = open("/dev/audio0", O_WRONLY | O_CLOEXEC | flags);
 
 	if (fd == -1)
 		return -1;
@@ -293,6 +294,18 @@ device_speaker(int rate)
 		return -1;
 	}
 	return fd;
+}
+
+int
+device_speaker(int rate)
+{
+	return open_speaker(rate, 0);
+}
+
+int
+device_beeper(int rate)
+{
+	return open_speaker(rate, O_NONBLOCK);
 }
 
 int

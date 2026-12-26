@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include "device.h"
 #include "eqml_input.h"
 #include "slots.h"
 
@@ -21,5 +22,12 @@ int status_may_rest(void);
  * after an error. */
 int status_slot(struct eqml_ui *, enum side, int port, int live);
 int status_work(struct eqml_ui *, uint64_t now);
+/* Look at the battery, also while the screen is dark, and tell what is new. */
+enum power_event { POWER_SAME, POWER_PLUGGED, POWER_UNPLUGGED, POWER_LOW,
+	POWER_ERROR };
+enum power_event status_power(struct eqml_ui *, int awake, uint64_t now);
+int status_power_wait(uint64_t now);
+/* Give the last values. Return 1 with USB power. */
+int status_battery(struct power *);
 
 #endif

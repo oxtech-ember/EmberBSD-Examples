@@ -27,7 +27,7 @@ struct settings {
 	int slots[2];		/* what the user connected, from slots.h */
 	int brightness, sleep;	/* percent, and an index of the times */
 	int rest;		/* one of enum rest */
-	int motion;
+	int sounds, motion;
 };
 extern struct settings settings;
 

@@ -90,6 +90,27 @@ At rest the radio also sleeps between the beacons (`ifconfig espwifi0 powersave`
 the board answers the network later, for example after 0.1 s. The first touch wakes the
 radio, too. Spark sets this mode itself: a choice made by hand does not stay.
 
+## Sounds and movement
+
+`sound.c` computes the short sounds of the touches, of the charger, of the connectors
+and of the answers from a table with notes. There are no sound files. A rising sound
+means on, open or good, and a falling sound means the opposite. A new sound replaces
+the last one. The speaker stays open for 1.5 s after a sound, then the amplifier can
+go off. The microphone gets the audio device alone: no sound plays while it records.
+You can turn the sounds off on the page *Голос и характер*. The host test is
+`test-sound.py`.
+
+`status_power()` reads the gauge each second, and every 3 s at rest. When you connect
+or remove the charger, `PowerCard.qml` comes from the top with the charge, and the
+panel wakes. It does not wake if you turned it off with the button or put the board on
+its face. The same card gives one warning at 10 %. The host
+test is `test-power.py`.
+
+A deeper page of the settings comes from the right, and an earlier one from the left.
+`spark.c` and `settings.c` start such movements with `eqml_ui_animate()`. The knob of a
+switch and the mark of a choice have a QML `Behavior`. The light of the panel changes
+in 8 steps.
+
 ## Settings
 
 Touch the gear on the main page.
@@ -98,7 +119,7 @@ Touch the gear on the main page.
 | --- | --- |
 | Wi-Fi | scan, password, connection, address |
 | Глаза и уши (eyes and ears) | the switches of the camera, the microphone and the motion; the permission before a recording leaves the device |
-| Голос и характер (voice and character) | spoken answers, volume, humor |
+| Голос и характер (voice and character) | spoken answers, volume, sounds, humor |
 | Оранжевая кнопка (orange button) | a question, a picture or the screen |
 | Чем думает (mind) | model, key, network, clock |
 | Язык (language) | Russian or English, see [Languages](#languages) |
@@ -168,7 +189,7 @@ camera need 1.8 MB (`test-photo.py` checks this on the host). All questions unti
 (close) are about this picture.
 
 **Status.** Above the ring are the local time (`/etc/localtime`), the charge of the battery, with a bolt while it
-charges, and the rates of the network: orange out, green in. During a question
+has USB power, and the rates of the network: orange out, green in. During a question
 the page also shows if the request goes out, if the server thinks or if the
 answer comes in. `status.c` and `talk.c` take this from the byte counters of the
 network interface, so it includes all other traffic of the board. The percent are

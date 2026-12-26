@@ -149,6 +149,7 @@ Item {
         id: voice; number: app.pageVoice; title: qsTr("Voice and character", "title")
         ToggleRow { title: qsTr("Answer aloud"); on: app.aloud; value: app.aloud ? qsTr("The text stays on the screen") : qsTr("Only text"); onToggled: app.toggle(3) }
         SliderRow { title: qsTr("Volume"); value: app.volume; onMoved: (to) => app.slide(0, to); onDone: app.slid(0) }
+        ToggleRow { title: qsTr("Sounds"); on: app.sounds; value: app.sounds ? qsTr("Touches and the charger have a sound") : qsTr("I make no sound of my own"); onToggled: app.toggle(5) }
         SliderRow { title: qsTr("Humor"); value: app.humor; onMoved: (to) => app.slide(1, to); onDone: app.slid(1) }
         Note {
             text: app.humor == 0 ? qsTr("Facts, numbers, silence.") : app.humor < 50 ? qsTr("I joke rarely, and never about you.") :

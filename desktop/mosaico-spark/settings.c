@@ -16,6 +16,8 @@
 #include "mosaico-spark-ts.h"
 #include "translate.h"
 #include "settings.h"
+#include "sound.h"
+#include "status.h"
 #include "talk.h"
 #include "wifi.h"
 
@@ -25,6 +27,7 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define NEVER UINT64_MAX
 #define LOOK_MS 50		/* at the pins of an interface */
+#define SLIDE 72		/* pixels, for a new page */
 #define N(name) eqml_spark_node_##name
 #define P(name) eqml_spark_property_##name
 #define T(name) eqml_spark_text_##name
@@ -40,7 +43,7 @@ _Static_assert(WIFI_JOINING == 1 && WIFI_JOINED == 2 && WIFI_REFUSED == 3 &&
 
 struct settings settings = { .camera = 1, .microphone = 1, .ask_outside = 1,
     .aloud = 1, .volume = 67, .humor = 40, .brightness = 100, .sleep = 2,
-    .motion = 1,
+    .sounds = 1, .motion = 1,
     .slots = { PORT_CAMERA, PORT_NONE } };
 static const struct {
 	const char *name;
@@ -58,6 +61,7 @@ static const struct {
 	{ "brightness", &settings.brightness, 100 },
 	{ "sleep", &settings.sleep, 3 }, { "rest", &settings.rest, REST_DARK },
 	{ "motion", &settings.motion, 1 },
+	{ "sounds", &settings.sounds, 1 },
 	{ "language", &settings.language, LANGUAGE_COUNT - 1 }
 };
 static const char *const languages[LANGUAGE_COUNT] = {
@@ -75,12 +79,12 @@ static struct {
 	struct wifi_network touched, network;
 	char password[WIFI_PASSWORD + 1];
 	int reveal;
-	struct power power;
 	int no_brightness, remembered, ready;
 	enum side side;		/* of the pages about a connector */
 	int port;
 	enum module module;
 	char module_name[33];
+	enum wifi_join join;	/* the last state of wifi.join */
 	int leave, failed;
 } s = { .redraw_at = NEVER, .look_at = NEVER };
 
@@ -294,13 +298,13 @@ static void
 show_power(struct eqml_ui *ui)
 {
 	char text[64];
+	struct power power;
+	const int plugged = status_battery(&power);
 
-	number(ui, P(battery), s.power.percent);
-	number(ui, P(charging), s.power.milliamps > 0);
 	(void)snprintf(text, sizeof(text),
-	    translate("Settings", "%d %%%s, %d.%02d V"), s.power.percent,
-	    s.power.milliamps > 0 ? translate("Settings", ", charging") : "",
-	    s.power.centivolts / 100, s.power.centivolts % 100);
+	    translate("Settings", "%d %%%s, %d.%02d V"), power.percent,
+	    plugged ? translate("Settings", ", charging") : "",
+	    power.centivolts / 100, power.centivolts % 100);
 	words(ui, T(batteryState), text);
 }
 
@@ -323,7 +327,8 @@ show(struct eqml_ui *ui)
 		{ P(canDim), !s.no_brightness },
 		{ P(brightness), settings.brightness },
 		{ P(sleep), settings.sleep }, { P(rest), settings.rest },
-		{ P(motion), settings.motion }, { P(ready), s.ready },
+		{ P(motion), settings.motion }, { P(sounds), settings.sounds },
+		{ P(ready), s.ready },
 		{ P(clockSet), device_clock_set() }, { P(side), s.side },
 		{ P(module), s.module },
 		{ P(portUsed), s.port != PORT_NONE &&
@@ -375,6 +380,18 @@ show(struct eqml_ui *ui)
 }
 
 static void
+slide_in(struct eqml_ui *ui, int32_t from)
+{
+	static const size_t parts[] = { N(pages), N(slotPages) };
+
+	for (size_t i = 0; i < COUNT(parts); i++)
+		if (eqml_ui_animate(ui, parts[i], EQML_AXIS_X, from, 0,
+		    EQML_LINEAR) == -1 || eqml_ui_animate(ui, parts[i],
+		    EQML_AXIS_X, 0, 240, EQML_OUT_CUBIC) == -1)
+			s.failed = 1;
+}
+
+static void
 enter(struct eqml_ui *ui, enum page page)
 {
 	static const size_t lists[] = { [MENU] = N(pages_menu_list),
@@ -383,6 +400,9 @@ enter(struct eqml_ui *ui, enum page page)
 		[MIND] = N(pages_mind_list), [LANGUAGE] = N(pages_speech_list),
 		[SCREEN] = N(pages_light_list), [DEVICE] = N(pages_device_list),
 		[SLOT] = N(slotPages_slot_list), [PORT] = N(slotPages_port_list) };
+
+	/* A page has a smaller number than the pages that it opens. */
+	const int earlier = page < s.page;
 
 	s.page = page;
 	s.changed = 1;
@@ -394,8 +414,6 @@ enter(struct eqml_ui *ui, enum page page)
 		s.ready = talk_ready();
 	if (page == WIFI)
 		wifi_scan(s.now);
-	if (page == MENU || page == DEVICE)
-		device_power(&s.power);
 	if (page == SLOT)
 		s.module = slot_module(s.side, s.module_name,
 		    sizeof(s.module_name));
@@ -403,6 +421,9 @@ enter(struct eqml_ui *ui, enum page page)
 	    page == SLOT ? s.now + 2000 : NEVER;
 	slot_close(ui);
 	s.look_at = NEVER;
+	/* A deeper page comes from the right, and an earlier one from the
+	 * left. */
+	slide_in(ui, earlier ? -SLIDE : SLIDE);
 	if (page == PORT && slot_open(ui, s.side, s.port))
 		s.look_at = s.now + LOOK_MS;
 }
@@ -557,10 +578,12 @@ static void
 toggle(struct eqml_ui *ui)
 {
 	int *const targets[] = { &settings.camera, &settings.microphone,
-	    &settings.ask_outside, &settings.aloud, &settings.motion };
+	    &settings.ask_outside, &settings.aloud, &settings.motion,
+	    &settings.sounds };
 	int *target = targets[eqml_ui_argument(ui, 0)];
 
 	*target = !*target;
+	sound_play(*target ? SOUND_ON : SOUND_OFF);
 	save();
 }
 
@@ -581,8 +604,10 @@ slide(struct eqml_ui *ui)
 static void
 slid(struct eqml_ui *ui)
 {
-	if (eqml_ui_argument(ui, 0) == VOLUME)
+	if (eqml_ui_argument(ui, 0) == VOLUME) {
 		(void)device_volume(settings.volume);
+		sound_play(SOUND_ON);
+	}
 	save();
 }
 
@@ -625,9 +650,11 @@ show_port(struct eqml_ui *ui)
 static void
 attach(struct eqml_ui *ui)
 {
+	const int free = settings.slots[s.side] == s.port;
+
 	(void)ui;
-	settings_attach(s.side, settings.slots[s.side] == s.port ? PORT_NONE :
-	    s.port);
+	sound_play(free ? SOUND_FREE : SOUND_ATTACH);
+	settings_attach(s.side, free ? PORT_NONE : s.port);
 	s.leave = 1;
 }
 
@@ -697,6 +724,13 @@ settings_work(struct eqml_ui *ui, uint64_t now)
 	}
 	if (wifi_work(now))
 		s.changed = 1;
+	if (wifi.join != s.join) {
+		s.join = wifi.join;
+		if (s.page == JOIN && (s.join == WIFI_JOINED ||
+		    s.join == WIFI_REFUSED))
+			sound_play(s.join == WIFI_JOINED ? SOUND_ANSWER :
+			    SOUND_FAIL);
+	}
 	if (now >= s.look_at) {
 		s.look_at = now + LOOK_MS;
 		looked = slot_look(ui);

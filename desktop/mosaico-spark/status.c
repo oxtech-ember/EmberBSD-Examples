@@ -15,9 +15,10 @@
 #include "translate.h"
 
 #define POWER_MS 1000			/* the sign of the charger comes soon */
-#define REST_POWER_MS 5000
+#define REST_POWER_MS 3000
 #define TRAFFIC_MS 500
 #define LOW_PERCENT 20
+#define EMPTY_PERCENT 10		/* time for a warning */
 #define ON_BATTERY (-20)		/* milliamperes, a full battery has 0 */
 #define N(name) eqml_spark_node_##name
 #define P(name) eqml_spark_property_##name
@@ -26,6 +27,7 @@
 static struct {
 	struct traffic last;
 	int known, drawn, resting;
+	int seen, plugged, empty;	/* the last look at the battery */
 	struct power power;
 	time_t minute;
 	uint64_t power_at, traffic_at, sampled;
@@ -96,20 +98,49 @@ show_clock(struct eqml_ui *ui, time_t now)
 	return eqml_ui_set(ui, T(time), text);
 }
 
-static int
-show_power(struct eqml_ui *ui)
+enum power_event
+status_power(struct eqml_ui *ui, int awake, uint64_t now)
 {
-	device_power(&s.power);
-	/* The gauge gives a positive current into the battery. */
-	return eqml_ui_set_int(ui, P(battery), s.power.percent) == -1 ? -1 :
-	    eqml_ui_set_int(ui, P(charging), s.power.milliamps > 0);
+	const int seen = s.seen, plugged = s.plugged, empty = s.empty;
+	struct power power;
+
+	if (now < s.power_at)
+		return POWER_SAME;
+	s.power_at = now + (awake ? POWER_MS : REST_POWER_MS);
+	/* After an error the last values stay. */
+	if (device_power(&power) == -1)
+		return POWER_SAME;
+	s.power = power;
+	s.seen = 1;
+	/* A full battery has no current with USB power. */
+	s.plugged = power.milliamps > ON_BATTERY;
+	s.empty = !s.plugged &&
+	    power.percent <= EMPTY_PERCENT + (empty ? 2 : 0);
+	if (eqml_ui_set_int(ui, P(battery), power.percent) == -1 ||
+	    eqml_ui_set_int(ui, P(charging), s.plugged) == -1)
+		return POWER_ERROR;
+	if (seen && s.plugged != plugged)
+		return s.plugged ? POWER_PLUGGED : POWER_UNPLUGGED;
+	return s.empty && !empty ? POWER_LOW : POWER_SAME;
+}
+
+int
+status_battery(struct power *power)
+{
+	*power = s.power;
+	return s.plugged;
+}
+
+int
+status_power_wait(uint64_t now)
+{
+	return s.power_at <= now ? 0 : (int)(s.power_at - now);
 }
 
 void
 status_rest(int resting)
 {
 	s.resting = resting;
-	s.power_at = 0;
 	/* The language can be another one now. */
 	s.drawn = 0;
 }
@@ -119,8 +150,8 @@ status_may_rest(void)
 {
 	if (settings.rest == REST_DARK)
 		return 0;
-	device_power(&s.power);
-	return s.power.milliamps > ON_BATTERY || (settings.rest == REST_CLOCK &&
+	/* A board without a gauge has no battery. */
+	return !s.seen || s.plugged || (settings.rest == REST_CLOCK &&
 	    s.power.percent > LOW_PERCENT);
 }
 
@@ -163,10 +194,9 @@ status_slot(struct eqml_ui *ui, enum side side, int port, int live)
 int
 status_wait(uint64_t now)
 {
-	const uint64_t at = s.resting || s.power_at < s.traffic_at ?
-	    s.power_at : s.traffic_at;
-	const int ms = at <= now ? 0 : (int)(at - now);
 	const int minute = (int)(60 - time(NULL) % 60) * 1000;
+	const int ms = s.resting ? minute : s.traffic_at <= now ? 0 :
+	    (int)(s.traffic_at - now);
 
 	return ms < minute ? ms : minute;
 }
@@ -183,12 +213,6 @@ status_work(struct eqml_ui *ui, uint64_t now)
 		if (show_clock(ui, clock) == -1)
 			return -1;
 		changed = s.drawn = 1;
-	}
-	if (now >= s.power_at) {
-		s.power_at = now + (s.resting ? REST_POWER_MS : POWER_MS);
-		if (show_power(ui) == -1)
-			return -1;
-		changed = 1;
 	}
 	if (!s.resting && now >= s.traffic_at) {
 		s.traffic_at = now + TRAFFIC_MS;

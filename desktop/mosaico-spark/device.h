@@ -15,7 +15,8 @@ int device_volume(int percent);
 struct power {
 	int percent, milliamps, centivolts;
 };
-void device_power(struct power *);
+/* Return -1 without the charge or the current. */
+int device_power(struct power *);
 /* All bytes of the wireless network since the start of the system. */
 struct traffic {
 	uint64_t sent, received;
@@ -35,6 +36,8 @@ int device_button_pressed(int fd);
 int device_microphone(int rate);
 /* Open the speaker for linear 16-bit samples, one channel, or return -1. */
 int device_speaker(int rate);
+/* The same, but write() does not wait. */
+int device_beeper(int rate);
 /* Wait until the last sound is over. */
 int device_drain(int fd);
 /* Remove the sound that the speaker has not played. */

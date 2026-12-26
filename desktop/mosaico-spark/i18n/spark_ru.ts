@@ -92,7 +92,38 @@
     </message>
 </context>
 <context>
+    <name>PowerCard</name>
+    <message>
+        <source>Charged</source>
+        <translation>Заряжено</translation>
+    </message>
+    <message>
+        <source>Charging</source>
+        <translation>Заряжаюсь</translation>
+    </message>
+    <message>
+        <source>On battery</source>
+        <translation>Питаюсь от батареи</translation>
+    </message>
+    <message>
+        <source>Please charge me</source>
+        <translation>Пора меня зарядить</translation>
+    </message>
+</context>
+<context>
     <name>Settings</name>
+    <message>
+        <source>Sounds</source>
+        <translation>Звуки</translation>
+    </message>
+    <message>
+        <source>Touches and the charger have a sound</source>
+        <translation>Касания и зарядка со звуком</translation>
+    </message>
+    <message>
+        <source>I make no sound of my own</source>
+        <translation>Касания и зарядка без звука</translation>
+    </message>
     <message>
         <source>Always on</source>
         <translation>Не гаснет</translation>

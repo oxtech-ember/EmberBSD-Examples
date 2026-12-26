@@ -56,6 +56,7 @@ Rectangle {
     property bool microphone: true
     property bool askOutside: true
     property bool motion: true
+    property bool sounds: true
     property bool aloud: true
     property int volume: 0
     property int humor: 0
@@ -309,8 +310,9 @@ Rectangle {
                 font { family: serif.name; pixelSize: 29; weight: 420; variableAxes: { "opsz": 29 } }
             }
         }
-        Item { x: 106; y: 390; width: 268; height: 70
-            Item { x: 0; y: 0; width: 268; height: 70; opacity: talkArea.containsPress ? 0.6 : 1.0
+        Item { id: talkButton; x: 106; y: 390; width: 268; height: 70
+            Item { id: talkFace; x: 0; y: talkArea.containsPress ? 5 : 0; width: 268; height: 70
+                Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
                 Image { x: 0; y: 0; @talk@ }
                 Text { anchors.centerIn: parent; color: "#1d1512"; text: qsTr("Talk"); font { family: inter.name; pixelSize: 22; weight: 620; variableAxes: { "opsz": 22 } } }
             }
@@ -365,6 +367,7 @@ Rectangle {
 
     Talk { id: talkPage; y: 280; visible: false }
     Rest { id: restPage; visible: app.resting }
+    PowerCard { id: powerCard; x: 70; y: -130; visible: false }
 
     // Nobody sees this. The program takes images from here.
     Item { id: kit; visible: false

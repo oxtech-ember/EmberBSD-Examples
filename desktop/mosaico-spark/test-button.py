@@ -22,7 +22,8 @@ enum { CAMERA_HELD = 1, P_resting };
 static struct { int button, brightness; } settings = { JOB_SCREEN, 80 };
 static struct {
     void *ui; enum page page; enum mood mood; enum light light; int covered, off;
-    uint64_t now, touched_at, ring_at, blink_at, spin_until;
+    uint64_t now, touched_at, ring_at, blink_at, spin_until, fade_at;
+    int shines, from, to, step;
 } spark;
 static int panel = 80, fixed, clock_shows, asked, looked, steps;
 static int device_brightness(int percent) { if (fixed) return -1; panel = percent; return 0; }
@@ -36,11 +37,16 @@ static void talk_press(uint64_t now) { (void)now; steps++; }
 static void handle(enum event e) { (void)e; steps++; }
 static int camera_state(void) { return 0; }
 static void settings_close(void *ui) { (void)ui; }
+static void hop(int height) { (void)height; }
+enum sound { SOUND_DIZZY, SOUND_HEY, SOUND_PEEK };
+static int sounds;
+static void sound_play(enum sound s) { (void)s; sounds++; }
 static void set_eyes(enum eyes e, uint32_t ms) { (void)e; (void)ms; }
 static void say(enum speech s) { (void)s; }
 '''
 MAIN = r'''
 int main(void) {
+    spark.fade_at = NEVER;
     /* Off and on again. The motion of the press does not wake the panel. */
     press();
     assert(panel == 0 && radio_sleeps && spark.light == DARK && asked + looked == 0);
@@ -89,9 +95,27 @@ def main():
     parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
     args = parser.parse_args()
     source = (HERE / 'spark.c').read_text()
-    enums = ''.join(re.findall(r'^#define REST_BRIGHTNESS.*\n|^enum \w+ \{.*\};\n', source, re.M))
+    enums = ''.join(re.findall(r'^#define (?:REST_BRIGHTNESS|FADE_|NEVER).*\n|^enum \w+ \{.*\};\n', source, re.M))
     functions = ''.join(re.search(r'static \w+\n' + name + r'\(.*?\n}\n', source, re.S)[0]
-                        for name in ('rest', 'wake', 'busy', 'press', 'react'))
+                        for name in ('shine', 'fade_step', 'rest', 'wake', 'busy', 'press', 'react'))
+    # Each change of the light has its end here before the next check.
+    functions += '''static void fade(void) {
+    int last = panel;
+    while (spark.fade_at != NEVER) {
+        fade_step();
+        assert(spark.from < spark.to ? panel >= last || last <= 1 : panel <= last);
+        last = panel;
+    }
+}
+static void press_fade(void) { press(); fade(); }
+static void rest_fade(enum light l) { rest(l); fade(); }
+static void react_fade(enum motion m) { react(m); fade(); }
+static void wake_fade(void) { wake(); fade(); }
+#define press press_fade
+#define rest rest_fade
+#define react react_fade
+#define wake wake_fade
+'''
     driver = DRIVER.replace('enum job {', enums + 'enum job {', 1)
     with tempfile.TemporaryDirectory() as work:
         file, program = Path(work) / 'button.c', Path(work) / 'button'

@@ -19,6 +19,7 @@
 #include "say.h"
 #include "settings.h"
 #include "slots.h"
+#include "sound.h"
 #include "spark.h"
 #include "status.h"
 #include "talk.h"
@@ -34,6 +35,12 @@
 #define REST_BRIGHTNESS 20	/* percent, for the clock */
 #define DARK_POLL_MS 300	/* of the motion, while nobody looks */
 #define TALK_TOP 280	/* of the conversation */
+#define RING_TOP 54	/* of the ring */
+#define CARD_TOP 14	/* of the card about the power, and outside: */
+#define CARD_AWAY (-130)
+#define CARD_MS 2800
+#define FADE_MS 24	/* for one of the steps of the light */
+#define FADE_STEPS 8
 
 enum page { HOME, LOOK, SETTINGS, ASK };
 enum eyes { OPEN, HALF, SHUT, HAPPY, DIZZY };
@@ -59,14 +66,17 @@ static struct {
 	uint32_t noise;
 	uint64_t now;
 	uint64_t ring_at, blink_at, slots_at, wifi_at, touched_at;
-	uint64_t motion_at, spin_until, hello_at;
+	uint64_t motion_at, spin_until, hello_at, land_at, card_at, fade_at;
 	struct look look;
 	enum light light;
 	int covered;		/* the screen is on the table */
 	int off;		/* the button made it dark */
-	int waking, real, button;
+	int waking, real, button, started;
+	int shines, from, to, step;	/* the light of the panel, percent */
+	int talk_state;
 	enum mood mood;
-} spark = { .button = -1 };
+} spark = { .button = -1, .land_at = NEVER, .card_at = NEVER,
+    .fade_at = NEVER };
 
 /* The UI functions fail only without memory or for a wrong node. The program
  * then stops at the end of the current step. */
@@ -117,6 +127,63 @@ set_eyes(enum eyes e, uint32_t ms)
 	spark.blink_at = spark.now + ms;
 }
 
+/* The ring goes up, and ring_lands() drops it. */
+static void
+hop(int32_t height)
+{
+	move(N(ring), EQML_AXIS_Y, RING_TOP - height, 130, EQML_OUT_QUAD);
+	spark.land_at = spark.now + 130;
+}
+
+static void
+ring_lands(void)
+{
+	spark.land_at = NEVER;
+	move(N(ring), EQML_AXIS_Y, RING_TOP, 380, EQML_OUT_BOUNCE);
+}
+
+static void
+glide(size_t node, enum eqml_axis axis, int32_t from, int32_t to, uint32_t ms,
+    enum eqml_easing easing)
+{
+	move(node, axis, from, 0, EQML_LINEAR);
+	move(node, axis, to, ms, easing);
+}
+
+/* The parts of the main page come from their sides. */
+static void
+arrive(uint32_t ms)
+{
+	glide(N(leftSlot), EQML_AXIS_X, -72, -12, ms, EQML_OUT_BACK);
+	glide(N(rightSlot), EQML_AXIS_X, 480, 420, ms, EQML_OUT_BACK);
+	glide(N(talkButton), EQML_AXIS_Y, 480, 390, ms + 60, EQML_OUT_BACK);
+	glide(N(ring), EQML_AXIS_Y, RING_TOP + 40, RING_TOP, ms, EQML_OUT_BACK);
+	spark.land_at = NEVER;
+}
+
+/* The card about the power comes from the top for a moment, over each page. */
+static void
+show_card(void)
+{
+	visible(N(powerCard), 1);
+	glide(N(powerCard), EQML_AXIS_Y, CARD_AWAY, CARD_TOP, 420,
+	    EQML_OUT_BACK);
+	spark.card_at = spark.now + CARD_MS;
+}
+
+static void
+card_step(void)
+{
+	if (eqml_ui_coordinate(spark.ui, N(powerCard), EQML_AXIS_Y) ==
+	    CARD_AWAY) {
+		visible(N(powerCard), 0);
+		spark.card_at = NEVER;
+		return;
+	}
+	move(N(powerCard), EQML_AXIS_Y, CARD_AWAY, 260, EQML_IN_CUBIC);
+	spark.card_at = spark.now + 300;
+}
+
 static void
 say(enum speech what)
 {
@@ -126,14 +193,14 @@ say(enum speech what)
 	spark.hello_at = what == MOVED || what == SPINNING || what == PEEK ?
 	    spark.now + SPEECH_MS : NEVER;
 	one_of(speeches, COUNT(speeches), what);
-	move(N(speech), EQML_AXIS_Y, 16, 0, EQML_LINEAR);
-	move(N(speech), EQML_AXIS_Y, 0, 340, EQML_OUT_CUBIC);
+	glide(N(speech), EQML_AXIS_Y, 16, 0, 340, EQML_OUT_CUBIC);
 }
 
 static void
 go(enum page page)
 {
 	const int with_ring = page == HOME || page == ASK;
+	const int had_ring = spark.page == HOME || spark.page == ASK;
 
 	if (spark.page == LOOK && page != LOOK)
 		camera_show(0);
@@ -158,9 +225,11 @@ go(enum page page)
 	if (page != SETTINGS) {
 		const int32_t to = page == ASK ? TALK_TOP : 0;
 
-		move(pages[page], EQML_AXIS_Y, to + 24, 0, EQML_LINEAR);
-		move(pages[page], EQML_AXIS_Y, to, 320, EQML_OUT_CUBIC);
+		glide(pages[page], EQML_AXIS_Y, to + (page == ASK ? 90 : 24),
+		    to, 320, EQML_OUT_CUBIC);
 	}
+	if (with_ring && !had_ring)
+		arrive(380);
 }
 
 static void
@@ -180,6 +249,7 @@ configure(enum settings_page page)
 static void
 deaf(void)
 {
+	sound_play(SOUND_FAIL);
 	settle();
 	say(DEAF);
 	set_eyes(SHUT, 1200);
@@ -218,6 +288,7 @@ ask(int photo)
 	talk_open(photo, settings.microphone);
 	go(ASK);
 	spark.mood = MOOD_CALM;
+	spark.talk_state = 0;
 }
 
 /* Show at the sides what the user connected. The color of the name tells if the
@@ -251,9 +322,9 @@ release(enum side side)
 		return;
 	settings_attach(side, PORT_NONE);
 	look_at_slots();
-	move(tab, EQML_AXIS_X, side == SIDE_LEFT ? -72 : 480, 0, EQML_LINEAR);
-	move(tab, EQML_AXIS_X, side == SIDE_LEFT ? -12 : 420, 420,
-	    EQML_OUT_BACK);
+	sound_play(SOUND_FREE);
+	glide(tab, EQML_AXIS_X, side == SIDE_LEFT ? -72 : 480,
+	    side == SIDE_LEFT ? -12 : 420, 420, EQML_OUT_BACK);
 	gaze(side == SIDE_LEFT ? -12 : 12, 0);
 	say(FREE);
 }
@@ -290,6 +361,7 @@ handle(enum event event)
 		if (camera_state() == CAMERA_FAILED) {
 			settle();
 		} else if (camera_state() == CAMERA_LIVE) {
+			sound_play(SOUND_SHUTTER);
 			camera_shoot(talk_new_photo());
 			visible(N(aimButtons), 0);
 			visible(N(useButtons), 1);
@@ -310,17 +382,52 @@ handle(enum event event)
 			configure(SETTINGS_MENU);
 		break;
 	case POKE:
-		if (spark.page == HOME)
+		if (spark.page == HOME) {
+			sound_play(SOUND_BOOP);
+			hop(16);
 			set_eyes(HAPPY, 900);
+		}
 		break;
 	}
+}
+
+/* Change the light of the panel in some steps. The first one comes at once, and
+ * its error tells that the kernel cannot do this. */
+static int
+shine(int to)
+{
+	const int from = spark.light == AWAKE && spark.fade_at == NEVER ?
+	    settings.brightness : spark.shines;
+
+	if (device_brightness(from > 0 ? from : 1) == -1)
+		return -1;
+	spark.from = spark.shines = from;
+	spark.to = to;
+	spark.step = 0;
+	spark.fade_at = spark.now;
+	return 0;
+}
+
+static void
+fade_step(void)
+{
+	spark.shines = spark.from + (spark.to - spark.from) * ++spark.step /
+	    FADE_STEPS;
+	(void)device_brightness(spark.shines);
+	spark.fade_at = spark.step == FADE_STEPS ? NEVER : spark.now + FADE_MS;
 }
 
 /* Dark, or the clock on a black page with less light. */
 static void
 rest(enum light light)
 {
-	if (spark.light == light || device_brightness(light == DARK ? 0 :
+	/* Behind the clock is the main page: do not show it on the way. */
+	if (spark.light == RESTING && light == DARK) {
+		if (device_brightness(0) == -1)
+			return;
+		spark.shines = 0;
+		spark.fade_at = NEVER;
+	} else if (spark.light == light || shine(light == DARK ? 0 :
 	    settings.brightness < REST_BRIGHTNESS ? settings.brightness :
 	    REST_BRIGHTNESS) == -1)
 		return;
@@ -340,12 +447,15 @@ wake(void)
 		status_rest(0);
 		(void)eqml_ui_set_int(spark.ui, P(resting), 0);
 	}
+	(void)shine(settings.brightness);
 	spark.light = AWAKE;
 	spark.off = 0;
 	device_radio_sleep(0);
-	(void)device_brightness(settings.brightness);
 	if (spark.page == HOME || spark.page == ASK)
 		spark.ring_at = spark.blink_at = spark.now;
+	/* Spark opens its eyes. */
+	if (spark.page == HOME)
+		set_eyes(SHUT, 220);
 }
 
 /* The camera or a conversation needs the screen. */
@@ -415,6 +525,8 @@ blink_step(void)
 			static const int8_t side[] = { 0, 0, -12, 12, 0, 8 };
 
 			gaze(side[random_below(COUNT(side))], 0);
+			if (random_below(6) == 0)
+				hop(6);
 		}
 		spark.blink_at = spark.now + 1600 + random_below(2600);
 		return;
@@ -437,12 +549,38 @@ ring_step(void)
 	    180);
 }
 
+/* The other signals have a sound at the place that knows their result. */
+static void
+click(const char *name)
+{
+	static const struct {
+		const char *name;
+		enum sound sound;
+	} clicks[] = {
+		{ "settings", SOUND_OPEN }, { "openPage", SOUND_OPEN },
+		{ "showPort", SOUND_OPEN }, { "tapLeft", SOUND_OPEN },
+		{ "tapRight", SOUND_OPEN }, { "chooseNetwork", SOUND_OPEN },
+		{ "join", SOUND_OPEN }, { "back", SOUND_BACK },
+		{ "closePage", SOUND_BACK },
+		{ "stopSpeech", SOUND_BACK }, { "type", SOUND_KEY },
+		{ "erase", SOUND_KEY }, { "revealPassword", SOUND_KEY },
+		{ "scan", SOUND_TAP }, { "answer", SOUND_TAP },
+		{ "choose", SOUND_TAP }, { "light", SOUND_TAP },
+		{ "retake", SOUND_TAP }
+	};
+
+	for (size_t i = 0; i < COUNT(clicks); i++)
+		if (strcmp(name, clicks[i].name) == 0)
+			sound_play(clicks[i].sound);
+}
+
 static void
 on_signal(void *cookie, const char *name)
 {
 	size_t i;
 
 	(void)cookie;
+	click(name);
 	if (settings_signal(spark.ui, name, spark.now) ||
 	    talk_signal(spark.ui, name, spark.now))
 		return;
@@ -469,6 +607,14 @@ show_mood(void)
 		return;
 	if (spark.mood == MOOD_WAITS)
 		spark.ring_at = spark.now;
+	if (mood == MOOD_THINKS)
+		sound_play(SOUND_SEND);
+	else if (mood == MOOD_HAPPY)
+		sound_play(SOUND_ANSWER);
+	else if (mood == MOOD_SAD)
+		sound_play(SOUND_FAIL);
+	if (mood == MOOD_HAPPY)
+		hop(14);
 	spark.mood = mood;
 	visible(N(wave), mood == MOOD_LISTENS || mood == MOOD_SPEAKS);
 	visible(N(waveStill), mood == MOOD_WAITS);
@@ -487,6 +633,45 @@ show_wifi(void)
 	visible(N(wifiOn), wifi.connected);
 	visible(N(wifiOff), !wifi.connected);
 	spark.wifi_at = spark.now + 10000;
+}
+
+/* The next part of a conversation comes from below. */
+static void
+show_talk(void)
+{
+	const int state = eqml_ui_int(spark.ui, P(talkState));
+
+	if (state != spark.talk_state)
+		glide(N(talkPage), EQML_AXIS_Y, TALK_TOP + 28, TALK_TOP, 260,
+		    EQML_OUT_CUBIC);
+	spark.talk_state = state;
+}
+
+static void
+watch_power(void)
+{
+	const enum power_event event = status_power(spark.ui,
+	    spark.light == AWAKE, spark.now);
+
+	if (event == POWER_ERROR)
+		spark.error = 1;
+	if (event == POWER_SAME || event == POWER_ERROR)
+		return;
+	/* The microphone would hear it. */
+	if (spark.page != ASK || talk_mood() != MOOD_LISTENS)
+		sound_play(event == POWER_PLUGGED ? SOUND_PLUG :
+		    event == POWER_UNPLUGGED ? SOUND_UNPLUG : SOUND_LOW);
+	if (spark.covered || spark.off)
+		return;
+	wake();
+	show_card();
+	if (spark.page != HOME)
+		return;
+	set_eyes(event == POWER_PLUGGED ? HAPPY : HALF, 1800);
+	if (event == POWER_PLUGGED) {
+		hop(14);
+		spark.spin_until = spark.now + 1800;
+	}
 }
 
 /* When the screen rests next, or when it looks again if the clock can stay. */
@@ -535,6 +720,10 @@ react(enum motion motion)
 	wake();
 	if (spark.page != HOME)
 		return;
+	sound_play(motion == MOTION_SHAKEN ? SOUND_DIZZY :
+	    motion == MOTION_PICKED ? SOUND_HEY : SOUND_PEEK);
+	if (motion != MOTION_SHAKEN)
+		hop(12);
 	set_eyes(motion == MOTION_SHAKEN ? DIZZY : HAPPY,
 	    motion == MOTION_SHAKEN ? 2500 : 1200);
 	say(motion == MOTION_SHAKEN ? SPINNING : motion == MOTION_PICKED ?
@@ -637,20 +826,19 @@ program_wait(struct pollfd *pfd, uint64_t now)
 	    spark.page == HOME && awake ? spark.slots_at : NEVER,
 	    /* The settings look at the network by themselves. */
 	    spark.page == SETTINGS || spark.page == ASK ? NEVER :
-	    spark.wifi_at, rest_at() };
+	    spark.wifi_at, rest_at(), spark.land_at, spark.card_at,
+	    spark.fade_at };
 	int timeout = camera_wait(&pfd[0], now);
-	int other = spark.page == SETTINGS ? settings_wait(now) :
-	    spark.page == ASK ? talk_wait(&pfd[0], now) : wifi_wait(now);
+	const int others[] = { spark.page == SETTINGS ? settings_wait(now) :
+	    spark.page == ASK ? talk_wait(&pfd[0], now) : wifi_wait(now),
+	    status_shows() ? status_wait(now) : -1, status_power_wait(now),
+	    sound_wait() };
 	size_t i;
 
 	pfd[1].fd = spark.button;
-
-	if (timeout < 0 || (other >= 0 && other < timeout))
-		timeout = other;
-	other = status_shows() ? status_wait(now) : -1;
-	if (timeout < 0 || (other >= 0 && other < timeout))
-		timeout = other;
-
+	for (i = 0; i < COUNT(others); i++)
+		if (others[i] >= 0 && (timeout < 0 || others[i] < timeout))
+			timeout = others[i];
 	if (spark.queued != 0)
 		return 0;
 	for (i = 0; i < COUNT(due); i++) {
@@ -674,6 +862,22 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	changed = camera_work(ui, pfd, now);
 	if (changed == -1)
 		return -1;
+	/* The first picture is on the screen now. */
+	if (!spark.started) {
+		spark.started = 1;
+		sound_play(SOUND_HELLO);
+		arrive(620);
+		say(HELLO);
+		set_eyes(SHUT, 700);
+	}
+	sound_work();
+	watch_power();
+	if (now >= spark.fade_at)
+		fade_step();
+	if (now >= spark.land_at)
+		ring_lands();
+	if (now >= spark.card_at)
+		card_step();
 	if (status_shows()) {
 		const int drawn = status_work(ui, now);
 
@@ -710,9 +914,12 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 		if (talk_left()) {
 			settle();
 			talk_close(ui);
+			/* The microphone is closed now. */
+			sound_play(SOUND_BACK);
 			changed = 1;
 		} else {
 			show_mood();
+			show_talk();
 		}
 	} else {
 		(void)wifi_work(now);
@@ -755,11 +962,12 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 void
 program_stop(void)
 {
+	sound_stop();
 	wifi_stop();
 	talk_stop();
 	slot_close(spark.ui);
 	/* The panel and the radio keep their state for the next program. */
-	if (spark.light != AWAKE) {
+	if (spark.light != AWAKE || spark.fade_at != NEVER) {
 		(void)device_brightness(settings.brightness);
 		device_radio_sleep(0);
 	}

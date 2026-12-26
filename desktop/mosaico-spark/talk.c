@@ -18,6 +18,7 @@
 #include "mosaico-spark.h"
 #include "say.h"
 #include "settings.h"
+#include "sound.h"
 #include "talk.h"
 #include "translate.h"
 
@@ -311,6 +312,7 @@ listen(int microphone)
 	t.changed = 1;
 	if (!microphone)
 		return;
+	sound_stop();
 	(void)unlink(TALK_VOICE);
 	t.voice = open(TALK_VOICE, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 	t.microphone = t.voice == -1 ? -1 : device_microphone(RATE);
