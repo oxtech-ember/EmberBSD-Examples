@@ -2,7 +2,8 @@
 
 A C controller publishes **simulated** temperature and accepts a simulated
 setpoint. A C++ bridge exposes typed ROS 2 topics on Ubuntu 24.04 / Jazzy.
-Both endpoints use Zenoh-Pico 1.10.2 from EmberBSD Ports. No actuator is used.
+Both endpoints use the same patched Zenoh-Pico release selected by EmberBSD
+Ports. No actuator is used.
 
 ```text
 EmberBSD: robot-controller (C, Zenoh peer TCP listener)
@@ -25,8 +26,10 @@ the device endpoint is configured explicitly. ROS discovery runs on the ROS host
 - ROS host: Ubuntu 24.04, ROS 2 Jazzy, `rclcpp`,
   `rosidl_default_generators`, `rmw_fastrtps_cpp`, a C++17 compiler and CMake.
   Jazzy is the supported LTS chosen for this integration.
-- Both hosts: the same patched Zenoh-Pico 1.10.2. One installation per host
-  serves all example binaries. The TCP send-timeout patch is required.
+- Both hosts: the same patched Zenoh-Pico release. The controller build writes
+  its package version to `zenohpico-version.txt`. Copy that file to the ROS
+  host and pass its value to the ROS build. One installation per host serves
+  all example binaries. The TCP send-timeout patch is required.
 - A trusted test network and an unused TCP port. This example has no
   authentication, encryption or authorization for commands.
 
@@ -45,6 +48,7 @@ mkdir "$work"
 cmake -S "$example" -B "$work/controller" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/usr/pkg
 cmake --build "$work/controller" --parallel 2
+cat "$work/controller/zenohpico-version.txt"
 LD_LIBRARY_PATH=/usr/pkg/lib ctest --test-dir "$work/controller" --output-on-failure
 LD_LIBRARY_PATH=/usr/pkg/lib "$work/controller/robot-controller" tcp/0.0.0.0:17447
 ```
@@ -93,7 +97,8 @@ cmake --install zenoh-build
 source /opt/ros/jazzy/setup.bash
 cmake -S "$example/ros" -B ros-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/ros-install" \
-  -DCMAKE_PREFIX_PATH="$work/prefix"
+  -DCMAKE_PREFIX_PATH="$work/prefix" \
+  -DEMBER_ZENOHPICO_EXPECTED_VERSION="$(cat zenohpico-version.txt)"
 cmake --build ros-build --parallel 2
 cmake --install ros-build
 source "$work/ros-install/share/ember_zenoh_bridge/local_setup.bash"
@@ -103,6 +108,8 @@ export ROS_DOMAIN_ID=86 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 This uses a direct CMake install. Its package-specific `local_setup.bash`
 exists; a colcon workspace root `install/setup.bash` is not created.
+Copy the controller's `zenohpico-version.txt` into `$work` on the ROS host
+before running the configure command below.
 Repeat both `source` commands and the exports in another ROS terminal.
 
 ## Exercise the connection
