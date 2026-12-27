@@ -177,7 +177,6 @@ Rectangle {
 
     // The ring is Spark: it listens, looks and works, always at one place.
     Item { id: stage; x: 0; y: 0; width: 480; height: 480
-        Status { }
         Image { id: wifiOff; x: 388; y: 24; @wifi-off@ }
         Image { id: wifiOn; x: 388; y: 24; @wifi@; visible: false }
         Image { x: 430; y: 23; @gear@ }
@@ -258,6 +257,8 @@ Rectangle {
             }
             MouseArea { anchors.fill: parent; onClicked: app.poke() }
         }
+        // Above the ring: its image is opaque, and a jump brings its corner here.
+        Status { }
     }
 
     // The two connectors of the case, at their real sides.
