@@ -1,8 +1,8 @@
 # GTSAM graph optimization
 
-This standalone C++17 example uses shared GTSAM 4.3.0 and common Eigen 5.0.1.
-It estimates scalar states and three planar poses from fixed synthetic
-measurements. Each graph has an independent known solution. No sensor,
+This C++17 example uses GTSAM and Eigen packages from EmberBSD Ports.
+It estimates scalar states and planar poses from fixed synthetic measurements.
+Each graph has an independent known solution. No sensor,
 network service, GUI or Python interpreter is required.
 
 The library recipe, cross compiler setup and package checks belong to
@@ -12,7 +12,8 @@ This directory owns the application and its CSV acceptance tests.
 ## Build and run
 
 Install the GTSAM and Eigen packages from the Ports profile. Use GCC 16 and
-its matching C++ runtime. This example requires the exact dependency versions.
+its matching C++ runtime. CMake checks the minimum package versions required
+by this example.
 
 ```sh
 cmake -S . -B build -G Ninja \

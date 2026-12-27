@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.18)
 project(ember_gnuradio_channel LANGUAGES CXX)
-find_package(Gnuradio 3.10.12.0 EXACT CONFIG REQUIRED
+find_package(Gnuradio 3.10.12.0 CONFIG REQUIRED
   COMPONENTS blocks fft filter analog digital channels)
 add_executable(ember-radio-channel channel.cpp)
 target_compile_features(ember-radio-channel PRIVATE cxx_std_17)

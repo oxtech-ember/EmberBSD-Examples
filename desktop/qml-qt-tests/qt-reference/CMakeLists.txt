@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 cmake_minimum_required(VERSION 3.23)
 project(qml_qt_reference LANGUAGES CXX)
+# The reference compares behavior with fixtures from Qt 6.12.0.
 find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Quick Test)
 add_executable(qt_reference reference.cpp)
 target_link_libraries(qt_reference PRIVATE Qt6::Quick)

@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "app-common.h"
+#include "onnxruntime-package-version.h"
 
 int main(int argc, char** argv)
 {
@@ -17,8 +18,9 @@ int main(int argc, char** argv)
     const int parsed = parse_configuration(argc, argv, &config);
     if (parsed != 0) return parsed == -1 ? 0 : parsed;
     try {
-        if (std::string(OrtGetApiBase()->GetVersionString()) != "1.31.0")
-            throw std::runtime_error("This example requires ONNX Runtime 1.31.0.");
+        if (std::string(OrtGetApiBase()->GetVersionString()) !=
+            EMBER_ONNXRUNTIME_PACKAGE_VERSION)
+            throw std::runtime_error("ONNX Runtime does not match the configured package version.");
         const auto providers = Ort::GetAvailableProviders();
         if (providers != std::vector<std::string>{"CPUExecutionProvider"})
             throw std::runtime_error("This example requires the CPU-only Runtime profile.");

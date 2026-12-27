@@ -2,6 +2,7 @@
 #include <onnxruntime_c_api.h>
 #include <stdint.h>
 #include "app-common.h"
+#include "onnxruntime-package-version.h"
 
 static void
 report_ort_error(const OrtApi *api, OrtStatus *status)
@@ -49,8 +50,9 @@ main(int argc, char **argv)
 		fprintf(stderr, "Installed ONNX Runtime does not support the header API.\n");
 		return (65);
 	}
-	if (strcmp(OrtGetApiBase()->GetVersionString(), "1.31.0") != 0) {
-		fprintf(stderr, "This example requires ONNX Runtime 1.31.0.\n");
+	if (strcmp(OrtGetApiBase()->GetVersionString(),
+	    EMBER_ONNXRUNTIME_PACKAGE_VERSION) != 0) {
+		fprintf(stderr, "ONNX Runtime does not match the configured package version.\n");
 		return (65);
 	}
 	ORT_CALL(api->GetAvailableProviders(&providers, &provider_count));

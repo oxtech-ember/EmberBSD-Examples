@@ -72,6 +72,8 @@ sudo apt install build-essential cmake ninja-build curl ca-certificates \
 
 Clone Ports beside Examples. In Bash, build the same library with its runtime
 patch; pkgsrc's test-only patch is not needed for this Linux library build:
+Before the configure command, copy the controller build's
+`zenohpico-version.txt` to `$work/zenohpico-version.txt` on the ROS host.
 
 ```sh
 ports=/absolute/path/to/EmberBSD-Ports
@@ -108,8 +110,6 @@ export ROS_DOMAIN_ID=86 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 This uses a direct CMake install. Its package-specific `local_setup.bash`
 exists; a colcon workspace root `install/setup.bash` is not created.
-Copy the controller's `zenohpico-version.txt` into `$work` on the ROS host
-before running the configure command below.
 Repeat both `source` commands and the exports in another ROS terminal.
 
 ## Exercise the connection

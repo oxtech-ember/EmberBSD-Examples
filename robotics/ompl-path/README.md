@@ -1,6 +1,6 @@
 # Plan a path around a rectangle with OMPL
 
-This C++17 example uses OMPL 2.0.2 RRTConnect to route a point around an
+This C++17 example uses OMPL RRTConnect to route a point around an
 obstacle. It saves the complete polyline as CSV. A separate continuous
 segment checker rejects a path that touches or crosses the closed obstacle.
 It does not reuse OMPL's sampled motion checker.
@@ -12,8 +12,8 @@ The application and fixtures were developed with AI assistance.
 
 ## Dependencies and build
 
-Use GCC 16.2.0, OMPL 2.0.2, Eigen 5.0.1 and Boost 1.92.0 from Ports.
-All C++ libraries must use the same compiler and runtime ABI.
+Use GCC 16 and the OMPL, Eigen and Boost packages selected by the Ports
+profile. All C++ libraries must use the same compiler and runtime ABI.
 The example requires Boost serialization and program_options CMake packages.
 It links the installed shared `ompl::ompl` target. It does not build a private
 copy of OMPL. No Python, graphics or robot hardware is required.
@@ -124,7 +124,7 @@ The CLI test has a 600-second timeout for emulated AArch64 execution.
 ## Validation limits
 
 On 2026-10-15, the Linux x86_64 build used GCC 16.2.0, C++17 and the actual
-shared OMPL 2.0.2 library with the dependency versions above. Both CTest tests
+shared OMPL 2.0.2 library with its recorded dependency versions. Both CTest tests
 passed. Valgrind Memcheck 3.24.0 checked the normal path, both negative
 planning cases, invalid arguments, missing output directory, `/dev/full`
 and the geometry fixture. All seven cases returned their expected statuses.

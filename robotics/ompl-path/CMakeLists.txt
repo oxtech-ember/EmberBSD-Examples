@@ -5,9 +5,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Eigen3 5.0.1 EXACT CONFIG REQUIRED)
-find_package(Boost 1.92.0 EXACT CONFIG REQUIRED COMPONENTS serialization program_options)
-find_package(ompl 2.0.2 EXACT CONFIG REQUIRED)
+find_package(Eigen3 5.0.1 CONFIG REQUIRED)
+find_package(Boost 1.92.0 CONFIG REQUIRED COMPONENTS serialization program_options)
+find_package(ompl 2.0.2 CONFIG REQUIRED)
 
 add_executable(ember-ompl-path path.cpp)
 target_compile_features(ember-ompl-path PRIVATE cxx_std_17)

@@ -11,10 +11,9 @@ The original fixtures and application were developed with AI assistance.
 
 ## Build and run
 
-First build GNU Radio 3.10.12.0 with the Ports profile and its shared FFTW
-3.3.11, VOLK 3.3.0 and fmt 12.2.0 dependencies. Use the same C++ toolchain
-and ABI for this example. No Python runtime or graphical desktop is required
-by the C++ application; the upstream library build uses Python generators.
+Build GNU Radio and its shared dependencies with the Ports profile. Use the
+same C++ toolchain and ABI for this example. The C++ application needs no
+Python runtime or graphical desktop. The upstream library build uses Python generators.
 
 From the Examples checkout, replace these paths with the actual installations:
 

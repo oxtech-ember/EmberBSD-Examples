@@ -1,7 +1,7 @@
 # Map recorded RGB-D data with RTAB-Map
 
 This C++17 example builds a colored 3-D map from 12 saved TUM RGB-D frames
-and their recorded reference poses. Shared RTAB-Map 0.23.8 extracts image
+and their recorded reference poses. Shared RTAB-Map extracts image
 features, stores a graph and images in SQLite, closes the map and reopens
 it through a new mapping object. It exports map geometry from the reopened
 data. No camera, GUI, ROS, network service or Python interpreter is required.
@@ -46,9 +46,8 @@ Attribute J. Sturm, N. Engelhard, F. Endres, W. Burgard and D. Cremers,
 
 ## Build and run
 
-Install the current Ports profile with GCC 16, RTAB-Map 0.23.8, PCL 1.15.1,
-GTSAM 4.3.0, Eigen 5.0.1, OpenCV 5.0.0, SQLite 3.54.0 and libpng 1.6.59.
-Use the same shared dependency installation for the library and application.
+Install the current RTAB-Map profile from Ports with GCC 16 and its shared
+dependencies. Use one shared dependency installation for the library and application.
 The headless OpenCV profile must support PNG encoding and decoding.
 
 ```sh

@@ -6,7 +6,8 @@ Neither consumer includes Runtime sources or calls internal interfaces.
 
 ## Requirements
 
-- ONNX Runtime **1.31.0**, with shared libraries and the standard CPU provider.
+- ONNX Runtime from EmberBSD Ports, with shared libraries and the standard CPU
+  provider.
 - A C11 compiler, a C++17 compiler, CMake 3.22 or later, and Ruby on the build host.
 - The installed `onnxruntimeConfig.cmake`, public headers, and target libraries.
 
@@ -107,9 +108,9 @@ The C++ consumer uses the installed RAII wrappers.
 two intra-op threads: the caller and one Runtime worker.
 It checks 64 runs and 832 samples against scalar
 answers. It changes batches 1, 3, 16, and 32 within each live session.
-It uses the Runtime's own worker creation and teardown. The public
-1.31.0 API has no native worker stack-size setting. The test uses its default
-stack size and the documented `session.intra_op.allow_spinning` setting.
+It uses the Runtime's own worker creation and teardown. The public API has no
+native worker stack-size setting. The test uses its default stack size and the
+documented `session.intra_op.allow_spinning` setting.
 
 The example proves deterministic CPU inference through the installed APIs.
 It does not measure throughput, model accuracy, GPU/NPU execution, training,

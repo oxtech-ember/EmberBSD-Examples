@@ -12,9 +12,9 @@ hard real-time support.
 ## Build
 
 Install the [headless ORB-SLAM3 source profile](https://github.com/oxtech-ember/EmberBSD-Ports/tree/main/probes/orb-slam3)
-and its common OpenCV 5.0.0/Eigen 5.0.1 dependencies. The other requirements
-are C++17, CMake 3.20+, Ninja and libpng 1.6.58. The program uses libpng directly
-because the common OpenCV installation has no PNG codec. It does not require
+and its common OpenCV and Eigen dependencies. The other requirements are
+C++17, CMake 3.20+, Ninja and libpng. The program uses libpng directly because
+the common OpenCV installation has no PNG codec. It does not require
 Pangolin, a display server, ROS, Python or another OpenCV installation.
 
 ```sh

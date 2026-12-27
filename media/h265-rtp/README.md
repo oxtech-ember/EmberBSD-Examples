@@ -20,10 +20,10 @@ with `sysctl -w kern.sbmax=8388608` before this bounded test. The target VM
 uses that setting. Buffer bytes do not guarantee a packet count; the wire
 checker must still detect unexpected ingress loss.
 
-The selected SDK uses GCC16.2, FFmpeg 9.0.2 with shared x265 4.2,
-GStreamer 1.28.8 and GLib 2.90.1. It needs the app/video, RTP, RTP manager,
-UDP, video parser, x265 and libav plugins. The target also needs matching
-EmberBSD base libraries, libxml2 and GCC16 runtime libraries, including
+Use the coherent CPU SDK defined by the Ports profile. It supplies FFmpeg
+with shared x265, GStreamer, GLib, and the app/video, RTP, RTP manager, UDP,
+video parser, x265 and libav plugins. The target also needs matching EmberBSD
+base libraries, libxml2 and GCC16 runtime libraries, including
 `libstdc++.so.7`. Ordinary desktop package options have separate coverage.
 Include the coherent base `/usr/lib/i18n` modules and `/usr/share/i18n` data;
 GLib must convert C-locale `646`/US-ASCII error text to UTF-8.

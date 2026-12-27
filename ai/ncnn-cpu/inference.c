@@ -5,6 +5,7 @@
 #else
 #include <c_api.h>
 #endif
+#include "ncnn-package-version.h"
 
 int
 main(int argc, char **argv)
@@ -24,8 +25,8 @@ main(int argc, char **argv)
 		return (parsed == -1 ? 0 : parsed);
 	if (validate_model(&c) != 0)
 		return (65);
-	if (ncnn_version_number() != 20260526 || strcmp(ncnn_version(), "1.0.20260526") != 0) {
-		fprintf(stderr, "This example requires ncnn 1.0.20260526.\n");
+	if (ncnn_version_number() != EMBER_NCNN_PACKAGE_VERSION_NUMBER) {
+		fprintf(stderr, "ncnn runtime does not match the configured package version.\n");
 		return (65);
 	}
 	fprintf(stderr, "ncnn %s; C API; CPU FP32; one inference thread\n", ncnn_version());

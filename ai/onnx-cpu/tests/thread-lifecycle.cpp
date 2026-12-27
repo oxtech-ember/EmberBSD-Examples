@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "onnxruntime-package-version.h"
 
 namespace {
 void require(bool condition, const char* message)
@@ -33,8 +34,9 @@ int main(int argc, char** argv)
 {
     try {
         require(argc == 2, "expected MODEL.onnx");
-        require(std::string(OrtGetApiBase()->GetVersionString()) == "1.31.0",
-                "expected ONNX Runtime 1.31.0");
+        require(std::string(OrtGetApiBase()->GetVersionString()) ==
+                    EMBER_ONNXRUNTIME_PACKAGE_VERSION,
+                "ONNX Runtime does not match the configured package version");
         require(Ort::GetAvailableProviders() == std::vector<std::string>{"CPUExecutionProvider"},
                 "expected only CPUExecutionProvider");
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "ember-onnx-threads");

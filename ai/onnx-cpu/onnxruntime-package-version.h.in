@@ -1,0 +1,2 @@
+/* SPDX-License-Identifier: MIT */
+#define EMBER_ONNXRUNTIME_PACKAGE_VERSION "@onnxruntime_VERSION@"

@@ -32,11 +32,10 @@ They use no Python; inference does not execute document instructions or tools.
 
 ## Build and run
 
-Install one supported SQLite through your package environment. The current
-target is SQLite **3.53.4**; [the Ports consumer probe](https://github.com/oxtech-ember/EmberBSD-Ports/tree/main/probes/sqlite)
-records exact source identity, native tests and the earlier installed 3.53.2
-comparison. If using a temporary source prefix, select its pkg-config metadata
-and runtime search path explicitly, as described by the probe.
+Install SQLite with FTS5 and JSON through the package environment.
+The [Ports consumer probe](https://github.com/oxtech-ember/EmberBSD-Ports/tree/main/probes/sqlite)
+owns its release, source identity and native tests. If using a temporary source
+prefix, select its pkg-config metadata and runtime search path as that probe describes.
 
 From this directory:
 

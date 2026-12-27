@@ -1,7 +1,8 @@
 # ncnn CPU inference through installed C and C++ APIs
 
-This example loads a small convolutional neural network with installed ncnn
-**1.0.20260526**. It runs the same FP32 workload through the C and C++ APIs.
+This example loads a small convolutional neural network with the installed
+ncnn package selected by EmberBSD Ports. It runs the same FP32 workload
+through the C and C++ APIs.
 An independent scalar implementation checks every output. The fixture uses
 original synthetic weights. It needs no downloaded model or Python package.
 
@@ -11,8 +12,8 @@ This example does not build ncnn or include runtime source directories.
 ## Requirements
 
 - GCC 16 or a compatible C11 and C++17 compiler.
-- Installed ncnn 1.0.20260526 headers, shared library and CMake configuration.
-  Its CMake package version is `20260526`; its runtime and pkg-config version is `1.0.20260526`.
+- Installed ncnn headers, shared library and CMake configuration from the
+  Ports package. CMake checks the minimum package version required here.
 - The CPU profile with `NCNN_THREADS=ON`, `NCNN_OPENMP=OFF` and `NCNN_VULKAN=OFF`.
 - Ruby for the small model generator. Ruby is not required to run the applications.
 - CMake 3.22 or newer. Ninja is optional.
@@ -54,8 +55,9 @@ check-ncnn-csv OUTPUT.csv SEED COUNT REPEAT
 The default blob names are `input` and `prob`. Optional names exercise the API
 error paths. Use `--help` to print the application syntax.
 
-The applications check the exact runtime version. They request CPU FP32,
-nonpacked tensors and one inference thread. They reject unexpected output
+The applications check that the runtime version matches the CMake package
+metadata. They request CPU FP32, nonpacked tensors and one inference thread.
+They reject unexpected output
 shapes and nonfinite results. Each row contains the seed, sample index,
 repeat index, three raw logits and three probabilities. Rows use sample order,
 then repeat order. Repeated runs receive identical input for each sample.

@@ -1,8 +1,8 @@
 # PCL point-cloud filtering and registration
 
-This C++17 example uses shared PCL 1.15.1 and common Eigen 5.0.1. It filters
-fixed points and registers two synthetic 3-D clouds with a known rigid
-motion. No sensor, network service, GUI or Python interpreter is required.
+This C++17 example uses shared PCL and Eigen packages from EmberBSD Ports.
+It filters fixed points and registers two synthetic 3-D clouds with a known
+rigid motion. No sensor, network service, GUI or Python interpreter is required.
 
 The library recipe, GCC 16 cross setup and package checks belong to
 [EmberBSD Ports](https://github.com/oxtech-ember/EmberBSD-Ports/tree/main/probes/pcl).
@@ -11,8 +11,8 @@ This directory owns the application and independent CSV acceptance checker.
 ## Build and run
 
 Install the PCL, FLANN, Boost and Eigen packages from the Ports profile.
-Use GCC 16 and its matching C++ runtime. This example requires the exact
-PCL and Eigen versions.
+Use GCC 16 and its matching C++ runtime. CMake checks the minimum PCL and
+Eigen package versions required by this example.
 
 ```sh
 cmake -S . -B build -G Ninja \
