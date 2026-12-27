@@ -70,26 +70,29 @@ sudo apt install build-essential cmake ninja-build curl ca-certificates \
   ros-jazzy-ros-base ros-jazzy-rosidl-default-generators
 ```
 
-Clone Ports beside Examples. In Bash, build the same library with its runtime
-patch; pkgsrc's test-only patch is not needed for this Linux library build:
-Before the configure command, copy the controller build's
-`zenohpico-version.txt` to `$work/zenohpico-version.txt` on the ROS host.
+Use the same Ports checkout as the controller. Copy the controller build's
+`zenohpico-version.txt` to the ROS host. Set `selection` to its absolute path.
+The Linux build uses the runtime patch from Ports.
 
 ```sh
+set -eu
 ports=/absolute/path/to/EmberBSD-Ports
 example=/absolute/path/to/EmberBSD-Examples/robotics/zenoh-ros2
+selection=/absolute/path/to/zenohpico-version.txt
 work=$HOME/ember-ros-demo
 mkdir "$work"
 cd "$work"
-revision=6a881c21dad1f778d0529eb9f297bea339016526
+recipe="$ports/pkgsrc/local-robotics/zenoh-pico"
+revision=$(awk '$1 == "GITHUB_TAG=" { print $2 }' "$recipe/Makefile")
+test "${#revision}" -eq 40
+digest=$(awk -v tag="$revision" '$1 == "SHA512" && index($2, "-" tag ".tar.gz)") { print $4 }' "$recipe/distinfo")
+test "${#digest}" -eq 128
 curl --fail --location --output zenoh.tar.gz \
   "https://codeload.github.com/eclipse-zenoh/zenoh-pico/tar.gz/$revision"
-printf '%s  %s\n' \
-  a1b816a05e5af3d9e50863088987f4b2608c1243507ba833ea5549a35222c9cb \
-  zenoh.tar.gz | sha256sum -c -
+printf '%s  %s\n' "$digest" zenoh.tar.gz | sha512sum -c -
 tar xzf zenoh.tar.gz
 patch -d "zenoh-pico-$revision" -p0 < \
-  "$ports/pkgsrc/local-robotics/zenoh-pico/patches/patch-src_link_transport_tcp_tcp__posix.c"
+  "$recipe/patches/patch-src_link_transport_tcp_tcp__posix.c"
 cmake -S "zenoh-pico-$revision" -B zenoh-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/prefix" \
   -DBUILD_SHARED_LIBS=ON -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \
@@ -100,7 +103,7 @@ source /opt/ros/jazzy/setup.bash
 cmake -S "$example/ros" -B ros-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/ros-install" \
   -DCMAKE_PREFIX_PATH="$work/prefix" \
-  -DEMBER_ZENOHPICO_EXPECTED_VERSION="$(cat zenohpico-version.txt)"
+  -DEMBER_ZENOHPICO_EXPECTED_VERSION="$(cat "$selection")"
 cmake --build ros-build --parallel 2
 cmake --install ros-build
 source "$work/ros-install/share/ember_zenoh_bridge/local_setup.bash"
