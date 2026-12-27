@@ -240,6 +240,8 @@ Item {
             visible: app.canDim && app.sleep != 3 && app.rest != 2
             text: app.rest == 0 ? qsTr("The clock is on with USB power.\nWith the battery the screen goes dark.") : qsTr("The clock uses the battery, too.\nAt 20 % the screen goes dark.")
         }
+        ToggleRow { visible: app.canDim; title: qsTr("Sleep on the battery"); on: app.nap; value: app.nap ? qsTr("A minute after the screen") : qsTr("The network stays"); onToggled: app.toggle(5) }
+        Note { visible: app.canDim && app.nap; text: qsTr("A touch or the button ends the sleep.\nThe network comes back in 10 seconds.") }
         Note { text: app.canDim ? qsTr("The first touch only wakes the screen.") : qsTr("This kernel cannot set the brightness.") }
     }
 

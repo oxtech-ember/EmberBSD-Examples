@@ -90,6 +90,15 @@ At rest the radio also sleeps between the beacons (`ifconfig espwifi0 powersave`
 the board answers the network later, for example after 0.1 s. The first touch wakes the
 radio, too. Spark sets this mode itself: a choice made by hand does not stay.
 
+## Sleep
+
+On the battery, a minute after the screen goes dark, the whole chip sleeps
+(`sysctl machdep.sleep`): 17 to 20 mA in place of 66 mA. A touch or the orange button
+ends the sleep, and the network comes back some seconds later. Every 15 minutes Spark
+looks at the battery. In the sleep it does not notice motions or the charger, and nobody
+can log in. A conversation, the camera and a sound prevent the sleep. The settings can
+turn it off.
+
 ## Sounds and movement
 
 `sound.c` computes the short sounds of the touches, of the charger, of the connectors

@@ -11,6 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 DRIVER = r'''
 #include <assert.h>
+#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,10 +20,10 @@ enum job { JOB_QUESTION, JOB_PICTURE, JOB_SCREEN };
 enum mood { MOOD_CALM, MOOD_LISTENS, MOOD_WAITS, MOOD_THINKS, MOOD_SPEAKS };
 enum { CAMERA_HELD = 1, P_resting };
 #define P(name) P_##name
-static struct { int button, brightness; } settings = { JOB_SCREEN, 80 };
+static struct { int button, brightness, nap; } settings = { JOB_SCREEN, 80, 1 };
 static struct {
     void *ui; enum page page; enum mood mood; enum light light; int covered, off;
-    uint64_t now, touched_at, ring_at, blink_at, spin_until, fade_at;
+    uint64_t now, touched_at, ring_at, blink_at, spin_until, fade_at, nap_at;
     int shines, from, to, step;
 } spark;
 static int panel = 80, fixed, clock_shows, asked, looked, steps;
@@ -43,6 +44,12 @@ static int sounds;
 static void sound_play(enum sound s) { (void)s; sounds++; }
 static void set_eyes(enum eyes e, uint32_t ms) { (void)e; (void)ms; }
 static void say(enum speech s) { (void)s; }
+struct power { int percent, milliamps, centivolts; };
+static int plugged, gauge = 390, playing = -1, naps, nap_error, looks;
+static int status_battery(struct power *p) { p->centivolts = gauge; return plugged; }
+static void status_power_again(void) { looks++; }
+static int sound_wait(void) { return playing; }
+static int device_nap(int seconds) { assert(seconds == NAP_SECONDS && panel == 0); naps++; return nap_error; }
 '''
 MAIN = r'''
 int main(void) {
@@ -84,6 +91,34 @@ int main(void) {
     assert(asked == 1 && panel == 80);
     settings.button = JOB_PICTURE; press();
     assert(looked == 1 && asked == 1);
+    /* A minute after the dark the board sleeps, and again after a short look. */
+    spark.nap_at = NEVER; rest(DARK);
+    spark.now += NAP_MS - 1; nap_step();
+    assert(naps == 0);
+    spark.now++; nap_step();
+    assert(naps == 1 && looks == 1);
+    nap_step();
+    assert(naps == 1);
+    spark.now += NAP_AGAIN_MS; nap_step();
+    assert(naps == 2);
+    /* Not with the charger, without a battery, with a sound, in a conversation. */
+#define NO_NAP(on, off) do { on; spark.now += NAP_AGAIN_MS; nap_step(); assert(naps == 2); off; } while (0)
+    NO_NAP(plugged = 1, plugged = 0);
+    NO_NAP(gauge = 0, gauge = 390);
+    NO_NAP(playing = 5, playing = -1);
+    NO_NAP(spark.page = ASK, spark.page = HOME);
+    NO_NAP(settings.nap = 0, settings.nap = 1);
+    /* Later again if it is busy. A kernel without the sleep: one attempt. The clock and the light stop it. */
+    nap_error = -1; errno = EBUSY; spark.now += NAP_AGAIN_MS; nap_step();
+    assert(naps == 3 && spark.nap_at == spark.now + NAP_BUSY_MS);
+    errno = ENOENT; spark.now += NAP_BUSY_MS; nap_step();
+    assert(naps == 4 && spark.nap_at == NEVER);
+    wake(); rest(RESTING);
+    assert(spark.nap_at == NEVER);
+    rest(DARK);
+    assert(spark.nap_at == spark.now + NAP_MS);
+    wake();
+    assert(spark.nap_at == NEVER);
     puts("button: PASS");
     return 0;
 }
@@ -95,9 +130,9 @@ def main():
     parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
     args = parser.parse_args()
     source = (HERE / 'spark.c').read_text()
-    enums = ''.join(re.findall(r'^#define (?:REST_BRIGHTNESS|FADE_|NEVER).*\n|^enum \w+ \{.*\};\n', source, re.M))
+    enums = ''.join(re.findall(r'^#define (?:REST_BRIGHTNESS|FADE_|NAP_|NEVER).*\n|^enum \w+ \{.*\};\n', source, re.M))
     functions = ''.join(re.search(r'static \w+\n' + name + r'\(.*?\n}\n', source, re.S)[0]
-                        for name in ('shine', 'fade_step', 'rest', 'wake', 'busy', 'press', 'react'))
+                        for name in ('shine', 'fade_step', 'rest', 'wake', 'busy', 'press', 'react', 'nap_step'))
     # Each change of the light has its end here before the next check.
     functions += '''static void fade(void) {
     int last = panel;

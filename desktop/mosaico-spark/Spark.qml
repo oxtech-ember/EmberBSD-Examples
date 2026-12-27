@@ -69,6 +69,7 @@ Rectangle {
     property int brightness: 100
     property int sleep: 0
     property int rest: 0
+    property bool nap: true
     property bool ready: false
     property bool clockSet: false
     property string model

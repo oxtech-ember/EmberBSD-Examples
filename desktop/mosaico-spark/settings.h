@@ -27,6 +27,7 @@ struct settings {
 	int slots[2];		/* what the user connected, from slots.h */
 	int brightness, sleep;	/* percent, and an index of the times */
 	int rest;		/* one of enum rest */
+	int nap;		/* sleep on the battery, if the screen is dark */
 	int motion;
 	int sound_level;	/* percent */
 	int sound_kinds;	/* one bit for each kind, from sound.h */

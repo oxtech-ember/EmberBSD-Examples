@@ -131,6 +131,12 @@ status_battery(struct power *power)
 	return s.plugged;
 }
 
+void
+status_power_again(void)
+{
+	s.power_at = 0;
+}
+
 int
 status_power_wait(uint64_t now)
 {

@@ -640,6 +640,24 @@ At 20 % the screen goes dark.</source>
         <translation>Это ядро не управляет яркостью.</translation>
     </message>
     <message>
+        <source>Sleep on the battery</source>
+        <translation>Сон от батареи</translation>
+    </message>
+    <message>
+        <source>A minute after the screen</source>
+        <translation>Через минуту после экрана</translation>
+    </message>
+    <message>
+        <source>The network stays</source>
+        <translation>Сеть остаётся на связи</translation>
+    </message>
+    <message>
+        <source>A touch or the button ends the sleep.
+The network comes back in 10 seconds.</source>
+        <translation>Разбудит касание или кнопка.
+Сеть вернётся через 10 секунд.</translation>
+    </message>
+    <message>
         <source>Brightness</source>
         <translation>Яркость</translation>
     </message>

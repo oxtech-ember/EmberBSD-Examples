@@ -27,6 +27,8 @@ enum power_event { POWER_SAME, POWER_PLUGGED, POWER_UNPLUGGED, POWER_LOW,
 	POWER_ERROR };
 enum power_event status_power(struct eqml_ui *, int awake, uint64_t now);
 int status_power_wait(uint64_t now);
+/* Look at the battery soon: the board slept. */
+void status_power_again(void);
 /* Give the last values. Return 1 with USB power. */
 int status_battery(struct power *);
 

@@ -9,6 +9,7 @@
 #include <sys/types.h>
 #include <sys/resource.h>
 
+#include <errno.h>
 #include <signal.h>
 #include <string.h>
 
@@ -34,6 +35,10 @@
 #define SPEECH_MS 4000		/* for a remark about a motion */
 #define REST_BRIGHTNESS 20	/* percent, for the clock */
 #define DARK_POLL_MS 300	/* of the motion, while nobody looks */
+#define NAP_MS 60000		/* dark, before the whole board sleeps */
+#define NAP_AGAIN_MS 5000	/* for a look at the battery */
+#define NAP_BUSY_MS 300000
+#define NAP_SECONDS 900
 #define TALK_TOP 280	/* of the conversation */
 #define RING_TOP 54	/* of the ring */
 #define CARD_TOP 14	/* of the card about the power, and outside: */
@@ -67,6 +72,7 @@ static struct {
 	uint64_t now;
 	uint64_t ring_at, blink_at, slots_at, wifi_at, touched_at;
 	uint64_t motion_at, spin_until, hello_at, land_at, card_at, fade_at;
+	uint64_t nap_at;
 	struct look look;
 	enum light light;
 	int covered;		/* the screen is on the table */
@@ -76,7 +82,7 @@ static struct {
 	int talk_state;
 	enum mood mood;
 } spark = { .button = -1, .land_at = NEVER, .card_at = NEVER,
-    .fade_at = NEVER };
+    .fade_at = NEVER, .nap_at = NEVER };
 
 /* The UI functions fail only without memory or for a wrong node. The program
  * then stops at the end of the current step. */
@@ -432,6 +438,7 @@ rest(enum light light)
 	    REST_BRIGHTNESS) == -1)
 		return;
 	spark.light = light;
+	spark.nap_at = light == DARK ? spark.now + NAP_MS : NEVER;
 	device_radio_sleep(1);
 	status_rest(light == RESTING);
 	(void)eqml_ui_set_int(spark.ui, P(resting), light == RESTING);
@@ -449,6 +456,7 @@ wake(void)
 	}
 	(void)shine(settings.brightness);
 	spark.light = AWAKE;
+	spark.nap_at = NEVER;
 	spark.off = 0;
 	device_radio_sleep(0);
 	if (spark.page == HOME || spark.page == ASK)
@@ -698,6 +706,28 @@ sleep_step(void)
 	return 1;
 }
 
+/* On the battery the whole board sleeps while the screen is dark. The touch or
+ * the press that ends the sleep comes later as usual, and wakes the screen. */
+static void
+nap_step(void)
+{
+	struct power power;
+
+	if (spark.now < spark.nap_at)
+		return;
+	spark.nap_at = spark.now + NAP_AGAIN_MS;
+	/* A board without a gauge has no battery. */
+	if (!settings.nap || status_battery(&power) || power.centivolts == 0 ||
+	    busy() || spark.page == ASK || sound_wait() >= 0 ||
+	    spark.fade_at != NEVER)
+		return;
+	/* Another program can have an open sound. */
+	if (device_nap(NAP_SECONDS) == -1)
+		spark.nap_at = errno == EBUSY ? spark.now + NAP_BUSY_MS : NEVER;
+	/* The charger can be there now. */
+	status_power_again();
+}
+
 /* Spark notices what the hand does with the board. */
 static void
 react(enum motion motion)
@@ -827,7 +857,7 @@ program_wait(struct pollfd *pfd, uint64_t now)
 	    /* The settings look at the network by themselves. */
 	    spark.page == SETTINGS || spark.page == ASK ? NEVER :
 	    spark.wifi_at, rest_at(), spark.land_at, spark.card_at,
-	    spark.fade_at };
+	    spark.fade_at, spark.nap_at };
 	int timeout = camera_wait(&pfd[0], now);
 	const int others[] = { spark.page == SETTINGS ? settings_wait(now) :
 	    spark.page == ASK ? talk_wait(&pfd[0], now) : wifi_wait(now),
@@ -931,6 +961,7 @@ program_work(struct eqml_ui *ui, const struct pollfd *pfd, uint64_t now)
 	if (settings.motion && now >= spark.motion_at)
 		changed |= feel();
 	changed |= sleep_step();
+	nap_step();
 	changed |= spark.queued != 0;
 	for (i = 0; i < spark.queued; i++)
 		handle(spark.queue[i]);

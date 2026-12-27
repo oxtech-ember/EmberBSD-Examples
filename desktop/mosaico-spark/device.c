@@ -7,6 +7,7 @@
 #include <sys/gpio.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/sysctl.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 
@@ -195,6 +196,13 @@ device_radio_sleep(int on)
 		(void)ioctl(fd, SIOCS80211POWER, &power);
 	}
 	(void)close(fd);
+}
+
+int
+device_nap(int seconds)
+{
+	return sysctlbyname("machdep.sleep", NULL, NULL, &seconds,
+	    sizeof(seconds));
 }
 
 void
