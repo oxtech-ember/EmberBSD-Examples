@@ -23,7 +23,7 @@ enum { CAMERA_HELD = 1, P_resting };
 static struct { int button, brightness, nap; } settings = { JOB_SCREEN, 80, 1 };
 static struct {
     void *ui; enum page page; enum mood mood; enum light light; int covered, off;
-    uint64_t now, touched_at, ring_at, blink_at, spin_until, fade_at, nap_at;
+    uint64_t now, touched_at, ring_at, blink_at, spin_until, fade_at, nap_at, woken_until;
     int shines, from, to, step;
 } spark;
 static int panel = 80, fixed, clock_shows, asked, looked, steps;
@@ -49,7 +49,10 @@ static int plugged, gauge = 390, playing = -1, naps, nap_error, looks;
 static int status_battery(struct power *p) { p->centivolts = gauge; return plugged; }
 static void status_power_again(void) { looks++; }
 static int sound_wait(void) { return playing; }
-static int device_nap(int seconds) { assert(seconds == NAP_SECONDS && panel == 0); naps++; return nap_error; }
+static int device_nap(int seconds, uint64_t *now) {
+    assert(seconds == NAP_SECONDS && panel == 0);
+    naps++; if (nap_error != -1) *now += 4000;
+    return nap_error; }
 '''
 MAIN = r'''
 int main(void) {
@@ -119,6 +122,29 @@ int main(void) {
     assert(spark.nap_at == spark.now + NAP_MS);
     wake();
     assert(spark.nap_at == NEVER);
+    /* A short touch ends the sleep and is lost, so the wakeup itself is enough. */
+    rest(DARK); nap_error = 1; spark.now += NAP_MS; nap_step();
+    assert(naps == 5 && panel == 80 && spark.nap_at == NEVER);
+    /* The press that ended the sleep does not make the screen dark again. */
+    settings.button = JOB_SCREEN; spark.now += NAP_WOKEN_MS / 2;
+    press();
+    assert(panel == 80);
+    press();
+    assert(panel == 0);
+    /* After some seconds it is a new press. */
+    spark.now += NAP_MS; nap_step();
+    assert(naps == 6 && panel == 80);
+    spark.now += NAP_WOKEN_MS;
+    press();
+    assert(panel == 0);
+    /* After the time alone the screen stays dark. */
+    nap_error = 0; spark.now += NAP_MS; nap_step();
+    assert(naps == 7 && panel == 0 && spark.nap_at == spark.now - 4000 + NAP_AGAIN_MS);
+    /* On the table it does not light. There a new press is not the old one. */
+    nap_error = 1; spark.covered = 1; spark.now += NAP_MS; nap_step();
+    assert(naps == 8 && panel == 0);
+    spark.covered = 0; spark.now += NAP_MS; nap_step(); rest(DARK); press();
+    assert(naps == 9 && panel == 80);
     puts("button: PASS");
     return 0;
 }
@@ -146,10 +172,12 @@ static void press_fade(void) { press(); fade(); }
 static void rest_fade(enum light l) { rest(l); fade(); }
 static void react_fade(enum motion m) { react(m); fade(); }
 static void wake_fade(void) { wake(); fade(); }
+static void nap_fade(void) { nap_step(); fade(); }
 #define press press_fade
 #define rest rest_fade
 #define react react_fade
 #define wake wake_fade
+#define nap_step nap_fade
 '''
     driver = DRIVER.replace('enum job {', enums + 'enum job {', 1)
     with tempfile.TemporaryDirectory() as work:

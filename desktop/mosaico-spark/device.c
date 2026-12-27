@@ -199,10 +199,19 @@ device_radio_sleep(int on)
 }
 
 int
-device_nap(int seconds)
+device_nap(int seconds, uint64_t *now)
 {
-	return sysctlbyname("machdep.sleep", NULL, NULL, &seconds,
-	    sizeof(seconds));
+	struct timespec t;
+	char end[8] = "";
+	size_t size = sizeof(end);
+
+	if (sysctlbyname("machdep.sleep", NULL, NULL, &seconds,
+	    sizeof(seconds)) == -1)
+		return -1;
+	if (clock_gettime(CLOCK_MONOTONIC, &t) == 0)
+		*now = (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+	return sysctlbyname("machdep.wakeup", end, &size, NULL, 0) == 0 &&
+	    strncmp(end, "pin", size) == 0;
 }
 
 void

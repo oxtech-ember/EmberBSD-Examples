@@ -34,6 +34,7 @@
 #define SLOTS_MS 3000
 #define SPEECH_MS 4000		/* for a remark about a motion */
 #define REST_BRIGHTNESS 20	/* percent, for the clock */
+#define NAP_WOKEN_MS 1200	/* the event of the wakeup comes in this time */
 #define DARK_POLL_MS 300	/* of the motion, while nobody looks */
 #define NAP_MS 60000		/* dark, before the whole board sleeps */
 #define NAP_AGAIN_MS 5000	/* for a look at the battery */
@@ -72,7 +73,7 @@ static struct {
 	uint64_t now;
 	uint64_t ring_at, blink_at, slots_at, wifi_at, touched_at;
 	uint64_t motion_at, spin_until, hello_at, land_at, card_at, fade_at;
-	uint64_t nap_at;
+	uint64_t nap_at, woken_until;
 	struct look look;
 	enum light light;
 	int covered;		/* the screen is on the table */
@@ -480,6 +481,11 @@ busy(void)
 static void
 press(void)
 {
+	/* This press has ended the sleep, and the screen is on. */
+	if (spark.light == AWAKE && spark.now < spark.woken_until) {
+		spark.woken_until = 0;
+		return;
+	}
 	if (settings.button == JOB_SCREEN && !busy()) {
 		/* The clock is also a screen that is on. */
 		if (spark.light == DARK) {
@@ -706,12 +712,15 @@ sleep_step(void)
 	return 1;
 }
 
-/* On the battery the whole board sleeps while the screen is dark. The touch or
- * the press that ends the sleep comes later as usual, and wakes the screen. */
+/* On the battery the whole board sleeps while the screen is dark. A short touch
+ * is over before the drivers work again, so the end of the sleep itself wakes the
+ * screen, but not on the table. The event of the touch or the press can still come:
+ * the driver of the touch controller looks once a second. */
 static void
 nap_step(void)
 {
 	struct power power;
+	int woken;
 
 	if (spark.now < spark.nap_at)
 		return;
@@ -722,8 +731,13 @@ nap_step(void)
 	    spark.fade_at != NEVER)
 		return;
 	/* Another program can have an open sound. */
-	if (device_nap(NAP_SECONDS) == -1)
+	woken = device_nap(NAP_SECONDS, &spark.now);
+	if (woken == -1) {
 		spark.nap_at = errno == EBUSY ? spark.now + NAP_BUSY_MS : NEVER;
+	} else if (woken && !spark.covered) {
+		wake();
+		spark.woken_until = spark.now + NAP_WOKEN_MS;
+	}
 	/* The charger can be there now. */
 	status_power_again();
 }
@@ -802,8 +816,9 @@ program_pointer(enum eqml_phase phase, int32_t x, int32_t y, uint64_t now)
 	(void)x;
 	(void)y;
 	spark.now = spark.touched_at = now;
-	if (spark.light != AWAKE) {
+	if (spark.light != AWAKE || now < spark.woken_until) {
 		spark.waking = 1;
+		spark.woken_until = 0;
 		wake();
 	}
 	/* The touch that wakes the screen does nothing else. */

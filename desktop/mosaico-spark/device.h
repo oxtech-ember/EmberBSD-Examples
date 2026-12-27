@@ -25,8 +25,9 @@ int device_traffic(struct traffic *);
 /* A sleeping radio needs less power, but a frame waits for its next beacon. */
 void device_radio_sleep(int on);
 /* Stop the whole chip until a touch, the button or the end of the time. The
- * network goes away and comes back. Return -1 if the kernel cannot do this. */
-int device_nap(int seconds);
+ * network goes away and comes back. Return 1 after a touch or the button, 0 after
+ * the time, or -1 if the kernel cannot do this. now gets the time of the end. */
+int device_nap(int seconds, uint64_t *now);
 void device_version(char *, size_t);
 void device_uptime(char *, size_t);
 void device_restart(void);
