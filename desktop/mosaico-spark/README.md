@@ -93,9 +93,10 @@ radio, too. Spark sets this mode itself: a choice made by hand does not stay.
 ## Sleep
 
 On the battery, a minute after the screen goes dark, the whole chip sleeps
-(`sysctl machdep.sleep`): it needs 10 mA, or 15 mA with a camera, in place of about
+(`sysctl machdep.sleep`): it needs 9 mA, or 14 mA with a camera, in place of about
 60 mA. A touch or the orange button ends the sleep, and the network comes back some
-seconds later. Every 15 minutes Spark looks at the battery. In the sleep it does not
+seconds later. Copy [`sysctl.conf`](sysctl.conf) to `/etc`: without the search for another
+user of the address the network is there after 3 to 5 seconds in place of 9 to 11. Every 15 minutes Spark looks at the battery. In the sleep it does not
 notice motions or the charger, and nobody can log in. A conversation, the camera and a
 sound prevent the sleep. The settings can turn it off.
 
