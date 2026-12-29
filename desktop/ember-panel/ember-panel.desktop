@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ember Panel
+Comment=Local clock, weather and home status panel
+Exec=ember-panel
+Terminal=false
+Categories=Utility;

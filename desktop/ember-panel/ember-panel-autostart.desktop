@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ember Panel
+Comment=Start the local home status panel
+Exec=ember-panel
+Terminal=false
+X-GNOME-Autostart-enabled=true

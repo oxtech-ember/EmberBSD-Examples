@@ -15,6 +15,8 @@ belong in Ports; kernel and driver fixes belong in the central OS project.
 
 ## Examples
 
+- [Clock, weather and MQTT status on a Qt wall panel](desktop/ember-panel/README.md)
+- [Two-interface IPv4 gateway with NPF, DHCP, DNS and WireGuard](network/gateway/README.md)
 - [LVGL status and touch feedback with wsdisplay and wsmouse](desktop/lvgl-wscons/README.md)
 - [A small weather screen with EmberBSD QML, Qt Quick and LVGL on Mosaico](desktop/mosaico-weather/README.md)
 - [Mosaico showcase — three animated pages with images and touch](desktop/mosaico-showcase/README.md)
