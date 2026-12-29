@@ -1,0 +1,69 @@
+#!/bin/sh
+set -eu
+umask 077
+: "${EMBER_VOICE_MODEL:?Set EMBER_VOICE_MODEL to a local multilingual Whisper model}"
+[ -s "$EMBER_VOICE_MODEL" ] || { echo 'Whisper model is missing or empty.' >&2; exit 1; }
+for tool in espeak-ng ember-voice whisper-cli ffmpeg9 python3.15; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "Missing $tool." >&2; exit 1; }
+done
+tmp=$(mktemp -d /tmp/ember-voice-test.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+# This WAV is produced by eSpeak at its native 22050 Hz rate. The app must
+# resample it before handing it to whisper.cpp.
+espeak-ng -v ru -s 120 -w "$tmp/question.wav" \
+    'Скажите пожалуйста, который час? Который час?'
+ember-voice --model "$EMBER_VOICE_MODEL" --wav "$tmp/question.wav" \
+    --language ru --threads 2 --no-play --report "$tmp/result.json"
+python3.15 -B - "$(command -v ember-voice)" "$tmp/question.wav" "$tmp/result.json" <<'PY'
+import importlib.machinery
+import importlib.util
+import json
+import re
+import sys
+import wave
+from pathlib import Path
+
+loader = importlib.machinery.SourceFileLoader("ember_voice_test", sys.argv[1])
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+with wave.open(sys.argv[2], "rb") as source:
+    assert source.getframerate() == 22050, source.getframerate()
+result = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
+words = re.findall(r"[^\W_]+", result["transcript"].casefold())
+assert "который" in words and "час" in words, result["transcript"]
+assert result["intent"] == "time", result["intent"]
+assert result["response_wav_bytes"] > 44
+assert result["vad"]["sample_rate"] == 22050
+assert result["timings_ms"]["resample_ms"] > 0
+assert all(result["timings_ms"][key] >= 0 for key in
+           ("vad_ms", "resample_ms", "asr_ms", "response_ms", "tts_ms",
+            "playback_ms", "total_ms"))
+for phrase in ("сейчас", "Сейчас я дома."):
+    assert module.local_response(phrase)[0] != "time", phrase
+for phrase in ("Сколько времени?", "Который час?", "Какое время?"):
+    assert module.local_response(phrase)[0] == "time", phrase
+print("App ASR, 22050-to-16000 resampling, intent, TTS and stage timings: passed.")
+PY
+
+# A silent PCM WAV must stop at VAD and never reach ASR.
+python3.15 -B - "$tmp/silence.wav" <<'PY'
+import sys
+import wave
+
+with wave.open(sys.argv[1], "wb") as output:
+    output.setnchannels(1)
+    output.setsampwidth(2)
+    output.setframerate(16000)
+    output.writeframes(bytes(32000))
+PY
+if diagnostic=$(ember-voice --model "$EMBER_VOICE_MODEL" --wav "$tmp/silence.wav" \
+    --no-play 2>&1); then
+    echo 'Silent input unexpectedly passed VAD.' >&2
+    exit 1
+fi
+case "$diagnostic" in
+    *'VAD found no sustained speech'*) echo 'Silence rejected by VAD' ;;
+    *) echo "$diagnostic" >&2; exit 1 ;;
+esac

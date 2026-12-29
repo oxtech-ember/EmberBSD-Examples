@@ -25,6 +25,7 @@ be mistaken for complete models. Downloads are not part of inference.
 | --- | --- | --- |
 | `smollm2-135m` | SmolLM2-135M-Instruct Q4_K_M, 105,454,432 bytes | [bartowski GGUF conversion](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c) of [HuggingFaceTB SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct), Apache-2.0 |
 | `whisper-tiny` | Multilingual Whisper tiny, 77,691,713 bytes | [whisper.cpp model conversion](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1), MIT |
+| `whisper-base` | Optional multilingual Whisper Base for [Ember Voice](../ember-voice/README.md), 147,951,465 bytes | [whisper.cpp model conversion](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1), MIT |
 | `jfk` | 11-second, 16-bit mono WAV, 352,078 bytes | [whisper.cpp sample](https://github.com/ggml-org/whisper.cpp/blob/927cfce34f31707e17f2bff35c349632fb9e2c3a/samples/jfk.wav), distributed in the upstream MIT repository |
 
 Models and recordings are not stored in this repository or included in engine

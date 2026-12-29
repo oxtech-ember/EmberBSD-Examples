@@ -1,4 +1,5 @@
 # id	sha256	bytes	filename	url	license
 smollm2-135m	2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d	105454432	SmolLM2-135M-Instruct-Q4_K_M.gguf	https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf	Apache-2.0
 whisper-tiny	be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21	77691713	ggml-tiny.bin	https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin	MIT
+whisper-base	60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe	147951465	ggml-base.bin	https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin	MIT
 jfk	59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e	352078	jfk.wav	https://raw.githubusercontent.com/ggml-org/whisper.cpp/927cfce34f31707e17f2bff35c349632fb9e2c3a/samples/jfk.wav	MIT-repository-fixture

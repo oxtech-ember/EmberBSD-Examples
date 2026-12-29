@@ -15,6 +15,7 @@ belong in Ports; kernel and driver fixes belong in the central OS project.
 
 ## Examples
 
+- [Offline Russian voice response using Whisper and eSpeak NG](ai/ember-voice/README.md)
 - [Clock, weather and MQTT status on a Qt wall panel](desktop/ember-panel/README.md)
 - [Two-interface IPv4 gateway with NPF, DHCP, DNS and WireGuard](network/gateway/README.md)
 - [LVGL status and touch feedback with wsdisplay and wsmouse](desktop/lvgl-wscons/README.md)
